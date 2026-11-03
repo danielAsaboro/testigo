@@ -1,0 +1,7 @@
+# The seeder's onion service. Tor forwards the .onion address to the seeder's
+# localhost port, so the seeder only ever sees 127.0.0.1.
+SocksPort 0
+DataDirectory /tmp/tor-seeder
+HiddenServiceDir /tmp/tor-seeder/hs
+HiddenServicePort 7000 127.0.0.1:7000
+Log notice stdout

@@ -1,0 +1,35 @@
+{
+  "name": "testigo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A censorship-resistant P2P evidence board. Research prototype, unaudited.",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "brittle-node test/*.test.js packages/*/test/*.test.js",
+    "test:leak": "sh leak-test/run.sh",
+    "fetch-artifacts": "node packages/authorship/bin/fetch-artifacts.js"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "b4a": "^1.9.0",
+    "compact-encoding": "^3.5.2",
+    "corestore": "^7.16.1",
+    "hypercore": "^11.40.0",
+    "hypercore-crypto": "^3.7.0",
+    "hyperdrive": "^13.3.4",
+    "hyperswarm": "^4.17.2",
+    "protomux": "^3.13.0",
+    "sodium-universal": "^5.0.1",
+    "streamx": "^2.28.1"
+  },
+  "devDependencies": {
+    "@hyperswarm/testnet": "^3.1.4",
+    "brittle": "^4.5.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

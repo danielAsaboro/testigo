@@ -1,0 +1,6 @@
+# Tor client for the uploader. Listens only on the upload network.
+SocksPort 10.88.0.2:9050
+SocksPolicy accept 10.88.0.0/24
+SocksPolicy reject *
+DataDirectory /tmp/tor-client
+Log notice stdout

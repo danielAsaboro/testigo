@@ -1,0 +1,16 @@
+{
+  "name": "@testigo/authorship",
+  "version": "0.1.0",
+  "description": "Anonymous group authorship: throwaway post keys bound to Semaphore membership proofs",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@semaphore-protocol/core": "^4.14.5",
+    "b4a": "^1.9.0",
+    "hypercore-crypto": "^3.7.0"
+  }
+}

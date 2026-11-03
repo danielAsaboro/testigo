@@ -1,0 +1,70 @@
+# The uploader sits on a network with no route out. Its only neighbour is
+# tor-client, which has a second leg on the normal network. A sniffer shares
+# the uploader's network namespace and records every packet during a full
+# publish. analyze.sh then fails if any packet went anywhere but Tor's SOCKS
+# port, including DNS.
+
+name: testigo-leak
+
+x-image: &image
+  image: testigo-leak
+  build:
+    context: ..
+    dockerfile: leak-test/Dockerfile
+
+networks:
+  uploadnet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.88.0.0/24
+  egress: {}
+
+volumes:
+  shared: {}
+
+services:
+  # Run once, before the others, by run.sh.
+  setup:
+    <<: *image
+    command: node leak-test/setup.js
+    volumes: [shared:/shared]
+    network_mode: none
+
+  seeder:
+    <<: *image
+    command: sh leak-test/seeder.sh
+    volumes: [shared:/shared]
+    networks: [egress]
+
+  tor-client:
+    <<: *image
+    command: tor -f leak-test/torrc.client
+    networks:
+      egress: {}
+      uploadnet: { ipv4_address: 10.88.0.2 }
+
+  uploader:
+    <<: *image
+    command: node leak-test/publish.js
+    environment:
+      SOCKS_HOST: 10.88.0.2
+      SOCKS_PORT: "9050"
+    volumes: [shared:/shared, ./out:/out]
+    # No IPv6 at all. Otherwise the kernel's own neighbour discovery and
+    # multicast reports show up in the capture, and an IPv6 leak would be
+    # possible in principle.
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: 1
+      net.ipv6.conf.default.disable_ipv6: 1
+    networks:
+      uploadnet: { ipv4_address: 10.88.0.3 }
+    depends_on: [tor-client]
+
+  sniffer:
+    <<: *image
+    command: sh -c 'tcpdump -i any -U -w /out/uploader.pcap & sleep 2 && touch /out/sniffer-ready && wait'
+    network_mode: service:uploader
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes: [./out:/out]
+    depends_on: [uploader]
