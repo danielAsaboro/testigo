@@ -13,4 +13,6 @@ xcrun devicectl device install app --device <device udid> \
   ios/build/dd/Build/Products/Release-iphoneos/Testigo.app
 ```
 
-Run `npm run demo` in the project root on the Mac. It publishes a photo post, keeps seeding it, and copies the key to the clipboard. With Universal Clipboard, paste it straight into the app.
+Run `npm run demo` in the project root on the Mac. It publishes a photo post, keeps seeding it, and copies the key to the clipboard. With Universal Clipboard, paste it straight into the app, or open `testigo://?key=<key>` (from Notes, Messages or AirDrop) to skip typing.
+
+![The reader on an iPad simulator, opening a post seeded from the Mac](../../docs/ipad-reader.png)

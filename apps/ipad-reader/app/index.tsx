@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
 import { Worklet } from 'react-native-bare-kit'
+import { useLocalSearchParams } from 'expo-router'
 import b4a from 'b4a'
 import bundle from '../lib/reader.bundle.js'
 
@@ -20,6 +21,8 @@ export default function Reader() {
   const [status, setStatus] = useState('')
   const [peers, setPeers] = useState(0)
   const [result, setResult] = useState<Extract<Msg, { type: 'post' }> | null>(null)
+  // testigo://?key=<hex> opens a post directly, e.g. from a link sent by AirDrop.
+  const { key: linked } = useLocalSearchParams<{ key?: string }>()
 
   useEffect(() => {
     const worklet = new Worklet()
@@ -46,9 +49,15 @@ export default function Reader() {
     return () => worklet.terminate()
   }, [])
 
-  function open() {
+  useEffect(() => {
+    if (!linked) return
+    setKey(linked)
+    open(linked)
+  }, [linked])
+
+  function open(k = key) {
     setResult(null)
-    ipc.current?.write(b4a.from(JSON.stringify({ type: 'open', key }) + '\n'))
+    ipc.current?.write(b4a.from(JSON.stringify({ type: 'open', key: k }) + '\n'))
   }
 
   return (
@@ -62,9 +71,9 @@ export default function Reader() {
           placeholderTextColor={c.muted}
           autoCapitalize="none"
           autoCorrect={false}
-          onSubmitEditing={open}
+          onSubmitEditing={() => open()}
         />
-        <Pressable style={[styles.button, { backgroundColor: c.text }]} onPress={open}>
+        <Pressable style={[styles.button, { backgroundColor: c.text }]} onPress={() => open()}>
           <Text style={{ color: c.bg, fontWeight: '600' }}>Open</Text>
         </Pressable>
       </View>
