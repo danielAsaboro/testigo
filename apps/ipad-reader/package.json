@@ -1,0 +1,42 @@
+{
+  "private": true,
+  "name": "testigo-ipad-reader",
+  "description": "Testigo reader for iPad and iPhone: opens a post over Hyperswarm inside a Bare worklet",
+  "main": "expo-router/entry",
+  "scripts": {
+    "bundle": "bare-pack --host ios-arm64 --host ios-arm64-simulator --linked --out lib/reader.bundle.js worklet/reader.js",
+    "link:ios": "bare-link --preset ios --out node_modules/react-native-bare-kit/ios/addons worklet/reader.js",
+    "postinstall": "npm run link:ios && npm run bundle",
+    "ios": "expo run:ios"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "b4a": "^1.6.7",
+    "bare-os": "^3.6.1",
+    "bare-path": "^3.0.0",
+    "corestore": "^7.16.1",
+    "expo": "~55.0.23",
+    "expo-build-properties": "~55.0.9",
+    "expo-constants": "~55.0.7",
+    "expo-linking": "~55.0.15",
+    "expo-router": "~55.0.14",
+    "expo-system-ui": "~55.0.17",
+    "hypercore-crypto": "^3.7.0",
+    "hyperdrive": "^13.3.4",
+    "hyperswarm": "^4.17.2",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "react-native": "0.83.6",
+    "react-native-b4a": "^0.0.4",
+    "react-native-bare-kit": "^0.16.0",
+    "react-native-safe-area-context": "~5.6.0",
+    "react-native-screens": "~4.23.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.10",
+    "babel-preset-expo": "~55.0.8",
+    "bare-link": "^4.0.1",
+    "bare-pack": "^2.0.0",
+    "typescript": "^5.3.3"
+  }
+}

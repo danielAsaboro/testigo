@@ -10,7 +10,8 @@
   "scripts": {
     "test": "brittle-node test/*.test.js packages/*/test/*.test.js",
     "test:leak": "sh leak-test/run.sh",
-    "fetch-artifacts": "node packages/authorship/bin/fetch-artifacts.js"
+    "fetch-artifacts": "node packages/authorship/bin/fetch-artifacts.js",
+    "demo": "node bin/demo.js"
   },
   "license": "Apache-2.0",
   "dependencies": {
