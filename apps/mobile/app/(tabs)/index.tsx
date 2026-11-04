@@ -152,7 +152,7 @@ function PostCard({ post, width }: { post: Post; width: number }) {
         ) : null}
         <View style={styles.meta}>
           <T style={type.footnote} color={c.secondary} numberOfLines={1}>
-            {post.where} · {post.ago}
+            {[post.where, post.ago].filter(Boolean).join(' · ')}
           </T>
           <VerifiedMark ok={ok} />
         </View>

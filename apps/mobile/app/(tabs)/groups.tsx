@@ -20,7 +20,7 @@ export default function Groups() {
         members: real.count,
         editors: real.editors,
         dailyLimit: real.dailyLimit,
-        postsToday: 0,
+        postsToday: real.dailyLimit - (peer.state?.slotsLeft ?? real.dailyLimit),
         rootUpdated: new Date(real.updatedAt).toTimeString().slice(0, 5)
       }
     : demoGroup
@@ -71,8 +71,9 @@ export default function Groups() {
             </View>
           </Card>
 
-          <SectionLabel>Groups you trust</SectionLabel>
-          <Group>
+          {/* Other groups to follow come from sample data until boards can list them */}
+          {!real ? <SectionLabel>Groups you trust</SectionLabel> : null}
+          {!real ? <Group>
             {curators.map((k, i) => (
               <Row
                 key={k.name}
@@ -89,7 +90,7 @@ export default function Groups() {
                 }
               />
             ))}
-          </Group>
+          </Group> : null}
 
           <View style={{ marginTop: space.section, gap: space.m }}>
             <Button title="Add another group" icon="plus" kind="secondary" onPress={() => router.push('/onboarding/join')} />
