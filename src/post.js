@@ -10,7 +10,7 @@
 //   /authorship.json  the Semaphore proof over the drive key and post.json
 //   /media/<name>     cleaned media
 
-import { rm } from 'node:fs/promises'
+import { rm } from '#fs/promises'
 import { pipelinePromise, Transform } from 'streamx'
 import Corestore from 'corestore'
 import Hyperdrive from 'hyperdrive'
@@ -54,12 +54,23 @@ export class Post {
     this.media.push({ path, type, size: hasher.size, hash: hasher.digest() })
   }
 
+  // For media already in memory, as on a phone
+  async addMediaBuffer(name, buf, { type = 'application/octet-stream' } = {}) {
+    if (this.contentHash) throw new Error('Post is sealed')
+    if (!/^[\w.-]+$/.test(name)) throw new Error('Media names may only use letters, digits, dot, dash and underscore')
+    const path = '/media/' + name
+    await this.drive.put(path, buf)
+    this.media.push({ path, type, size: buf.byteLength, hash: b4a.toString(crypto.hash(buf), 'hex') })
+  }
+
   // Writes post.json and returns the hash the authorship proof must cover.
   // Fields are structured on purpose: free prose identifies its writer.
-  async seal({ what, where = null, when = null, tags = [] }) {
+  // parent: the key of the post this one corroborates, if any
+  // publishAfter: ms since epoch; seeders hold the post off their boards until then
+  async seal({ what, where = null, region = null, when = null, tags = [], parent = null, publishAfter = 0 }) {
     if (this.contentHash) throw new Error('Post is already sealed')
 
-    const post = { version: 1, what, where, when, tags, media: this.media }
+    const post = { version: 1, what, where, region, when, tags, parent, publishAfter, media: this.media }
     const buf = b4a.from(JSON.stringify(post))
 
     await this.drive.put(POST_FILE, buf)

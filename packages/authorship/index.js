@@ -17,10 +17,10 @@ import { Group } from '@semaphore-protocol/group'
 import { generateProof, verifyProof } from '@semaphore-protocol/proof'
 import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
+import { TREE_DEPTH, dailyScope, postMessage, today } from './fields.js'
 
-// Every proof uses the same tree depth, whatever the group's real size, so a
-// proof never reveals how many members a group has. 16 fits 65,536 members.
-export const TREE_DEPTH = 16
+export { TREE_DEPTH, dailyScope, corroborationScope, postMessage, today } from './fields.js'
+export { check } from './check.js'
 
 export const ARTIFACTS_DIR = fileURLToPath(new URL('./artifacts', import.meta.url))
 
@@ -46,24 +46,8 @@ export function createPostKey() {
   return crypto.keyPair()
 }
 
-// Semaphore gives one nullifier per member per scope. Making the scope
-// "group + day + slot" and capping the slot gives each member `limit` posts a
-// day. A second post in the same slot repeats the nullifier and is rejected.
-export function dailyScope(groupId, date, slot) {
-  return toField(`testigo/post/${groupId}/${date}/${slot}`)
-}
 
-// Corroborations get their own scope per post, so a member can back a post
-// at most once, whatever key they use.
-export function corroborationScope(groupId, postKey) {
-  return toField(`testigo/corroborate/${groupId}/${b4a.toString(postKey, 'hex')}`)
-}
 
-// Binds the proof to this post's key and content, so it can't be lifted onto
-// another post.
-export function postMessage(postKey, contentHash) {
-  return toField(b4a.concat([postKey, contentHash]))
-}
 
 export async function prove({
   member,
@@ -127,14 +111,7 @@ export async function close() {
   }
 }
 
-export function today(now = new Date()) {
-  return now.toISOString().slice(0, 10)
-}
 
-function toField(data) {
-  // 32 bytes as a bigint. Semaphore hashes it down into the SNARK field.
-  return BigInt('0x' + b4a.toString(crypto.hash(b4a.from(data)), 'hex'))
-}
 
 function rootSet(roots) {
   return new Set([...(roots || [])].map(String))

@@ -13,16 +13,22 @@ import net from 'node:net'
 import { EventEmitter } from 'node:events'
 import Corestore from 'corestore'
 import Hyperdrive from 'hyperdrive'
+import Hyperbee from 'hyperbee'
 import b4a from 'b4a'
 import { openChannel } from './protocol.js'
 import { verifyPost } from './verify.js'
+import { Board } from './board.js'
+import { POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
 export class Seeder extends EventEmitter {
   // roots: group roots this seeder accepts posts from, as published by the
   //   groups' editors. A seeder only stores what it chose to vouch for.
   // swarm: a Hyperswarm instance for serving readers, or null for a seeder
   //   that only takes uploads (useful in tests and in the stem phase).
-  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000 } = {}) {
+  // acceptUnproven: also store posts that carry no group proof, flagged as
+  //   such on the board. iPads can't make Semaphore proofs yet (no
+  //   WebAssembly under BareKit), so a development seeder turns this on.
+  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false } = {}) {
     super()
     this.store = new Corestore(dir)
     this.roots = new Set([...roots].map(String))
@@ -32,9 +38,61 @@ export class Seeder extends EventEmitter {
     this.nullifiers = new Map()
     this.drives = new Map()
     this.sockets = new Set()
+    this.acceptUnproven = acceptUnproven
+    this.board = new Board(this.store.get({ name: 'board' }))
+    // Posts stored but not yet due on the board. A local core nobody else
+    // knows the key of, so the schedule survives a restart without leaking.
+    this.pending = new Hyperbee(this.store.get({ name: 'pending' }), { keyEncoding: 'utf-8', valueEncoding: 'json' })
+    this.timers = new Set()
     this.server = net.createServer((socket) => this._onupload(socket))
 
-    if (this.swarm) this.swarm.on('connection', (conn) => this.store.replicate(conn))
+    // Peers on the swarm can read the board and stored posts, and offer a
+    // post directly. A direct offer is not anonymous: it's for readers that
+    // re-share and for development, while real reports come in over Tor.
+    if (this.swarm) {
+      this.swarm.on('connection', (conn) => {
+        const stream = this.store.replicate(conn)
+        this._attach(stream)
+        this.emit('peer', stream)
+      })
+    }
+  }
+
+  async ready() {
+    await this.board.ready()
+    await this.pending.ready()
+    if (this.swarm) this.swarm.join(this.board.discoveryKey, { server: true, client: false })
+
+    // After a restart, serve everything already on the board again, and
+    // put back the timers for posts that aren't due yet
+    for (const entry of await this.board.list({ limit: 10_000 })) await this._serve(b4a.from(entry.key, 'hex'))
+    for await (const { key, value } of this.pending.createReadStream()) this._schedule(key, value)
+  }
+
+  async _serve(key) {
+    const id = b4a.toString(key, 'hex')
+    let drive = this.drives.get(id)
+    if (!drive) {
+      drive = new Hyperdrive(this.store.session(), key)
+      await drive.ready()
+      this.drives.set(id, drive)
+    }
+    if (this.swarm) this.swarm.join(drive.discoveryKey, { server: true, client: false })
+    return drive
+  }
+
+  // Lists the post on the board when it's due, and only then serves it
+  _schedule(id, entry) {
+    const publish = async () => {
+      this.timers.delete(timer)
+      if (this.closing) return
+      await this.board.add(b4a.from(id, 'hex'), { ...entry, storedAt: Date.now() })
+      await this.pending.del(id)
+      await this._serve(b4a.from(id, 'hex'))
+      this.emit('published', { key: id })
+    }
+    const timer = setTimeout(() => publish().catch(() => {}), Math.max(0, entry.publishAt - Date.now()))
+    this.timers.add(timer)
   }
 
   // Bind to localhost only. Tor's HiddenServicePort points here.
@@ -59,7 +117,10 @@ export class Seeder extends EventEmitter {
     socket.pipe(stream).pipe(socket)
     socket.on('error', () => stream.destroy())
     stream.on('error', () => socket.destroy())
+    this._attach(stream)
+  }
 
+  _attach(stream) {
     const channel = openChannel(stream, {
       // Don't return the promise. Protomux corks the stream until a batch's
       // handlers settle, and _accept needs the stream to fetch the post.
@@ -83,12 +144,7 @@ export class Seeder extends EventEmitter {
     await drive.ready()
 
     // Check the small files first, so spam costs us two blocks, not a video.
-    const verdict = await verifyPost(drive, {
-      roots: this.roots,
-      limit: this.limit,
-      nullifiers: this.nullifiers,
-      timeout: this.fetchTimeout
-    })
+    const verdict = await this._check(drive)
 
     if (!verdict.ok) {
       await drive.close()
@@ -98,20 +154,54 @@ export class Seeder extends EventEmitter {
     await drive.download('/').done()
     this.drives.set(id, drive)
 
-    if (this.swarm) {
-      // TODO(stem phase): forward to a random chain of other seeders and wait
-      // a random delay before announcing, so the receiving seeder is not
-      // always the first announcer. See docs/roadmap.md.
-      this.swarm.join(drive.discoveryKey, { server: true, client: false })
+    // TODO(stem phase): forward to a random chain of other seeders before
+    // announcing, so the receiving seeder is not always the first announcer.
+    // See docs/roadmap.md.
+    const { what, where = null, region = null, when = null, tags = [], media = [], parent = null, publishAfter = 0 } = verdict.post
+    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof }
+
+    // The author asked for a delay so the posting time doesn't point to
+    // them. The seeder holds it; the phone can wipe its copy right away.
+    if (publishAfter > Date.now()) {
+      const pending = { ...entry, publishAt: Math.min(publishAfter, Date.now() + 24 * 60 * 60_000) }
+      await this.pending.put(id, pending)
+      this._schedule(id, pending)
+      return { stored: true, reason: null }
     }
 
+    await this._serve(key)
+    await this.board.add(key, entry)
     return { stored: true, reason: null }
   }
 
+  async _check(drive) {
+    await drive.update({ wait: true })
+    if (this.acceptUnproven && !(await drive.exists(AUTHORSHIP_FILE))) {
+      const raw = await drive.get(POST_FILE, { wait: true, timeout: this.fetchTimeout })
+      if (!raw) return { ok: false, reason: 'post is incomplete' }
+      try {
+        return { ok: true, proof: false, post: JSON.parse(b4a.toString(raw)), groupId: null }
+      } catch {
+        return { ok: false, reason: 'post is not valid JSON' }
+      }
+    }
+    const verdict = await verifyPost(drive, {
+      roots: this.roots,
+      limit: this.limit,
+      nullifiers: this.nullifiers,
+      timeout: this.fetchTimeout
+    })
+    return { ...verdict, proof: verdict.ok }
+  }
+
   async close() {
+    this.closing = true
+    for (const timer of this.timers) clearTimeout(timer)
     for (const socket of this.sockets) socket.destroy()
     await new Promise((resolve) => this.server.close(resolve))
     for (const drive of this.drives.values()) await drive.close()
+    await this.board.close()
+    await this.pending.close()
     await this.store.close()
   }
 }

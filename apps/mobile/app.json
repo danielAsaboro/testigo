@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "Testigo",
+    "slug": "testigo-reader",
+    "version": "0.1.0",
+    "newArchEnabled": true,
+    "orientation": "default",
+    "scheme": "testigo",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/images/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0D0E10"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.asaboro.testigo.reader",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Testigo connects directly to other devices to fetch posts."
+      },
+      "appleTeamId": "9M889Y6W88"
+    },
+    "plugins": [
+      [
+        "expo-router"
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
+        }
+      ],
+      "./plugins/with-pod-deployment-target.js",
+      "expo-image",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Testigo uses the camera to scan invites and record evidence.",
+          "microphonePermission": "Testigo records sound with video evidence.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Testigo lets you pick photos and videos to report."
+        }
+      ],
+      "expo-asset"
+    ],
+    "description": "Evidence that outlives its author"
+  }
+}

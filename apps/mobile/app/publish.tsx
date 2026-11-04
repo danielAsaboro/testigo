@@ -1,0 +1,206 @@
+import { useEffect, useRef, useState } from 'react'
+import { ScrollView, StyleSheet, View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import * as Haptics from 'expo-haptics'
+import { useColors, radius, space, type } from '../lib/theme'
+import { discard, finalBytes, prepare } from '../lib/media'
+import { Draft, getState, resetDraft, useStore } from '../lib/store'
+import { usePeer } from '../lib/peer'
+import { Button, Group, Icon, Mark, T } from '../lib/ui'
+
+// Mirrors the real pipeline: media.js, then @testigo/authorship, then tor.js
+// and uploader.js, then post.wipe() once the seeder answers "stored".
+const STAGES = [
+  { title: 'Cleaning media', ms: 1200 },
+  { title: 'Proving membership', ms: 1600 },
+  { title: 'Connecting through Tor', ms: 1800 },
+  { title: 'Uploading', ms: 2600 },
+  { title: 'Seeder confirmed', ms: 900 },
+  { title: 'Wiped from this device', ms: 700 }
+]
+
+// The peer's stage names, in order (src/phone.js publish)
+const LIVE = ['clean', 'prove', 'connect', 'upload', 'confirmed', 'wipe']
+
+// The cleaned copies made in the Clean step (lib/media.ts), with faces
+// blurred. Videos aren't cleaned on the phone yet, so they're refused rather
+// than sent with their metadata.
+async function readMedia(d: Draft) {
+  return Promise.all(
+    d.media.map(async (uri, i) => {
+      if (/\.(mov|mp4|m4v)$/i.test(uri)) throw new Error('Videos can’t be cleaned on this phone yet. Send photos only')
+      const prepared = d.prepared[uri] || (await prepare(uri))
+      const base64 = await finalBytes(prepared, d.unblurred[uri])
+      discard(prepared)
+      return { name: `photo-${i + 1}.jpg`, type: 'image/jpeg', base64 }
+    })
+  )
+}
+
+export default function Publish() {
+  const c = useColors()
+  const insets = useSafeAreaInsets()
+  const { state } = useLocalSearchParams<{ state?: 'error' | 'done' }>()
+  const draft = useStore((s) => s.draft)
+  const demo = useStore((s) => s.demo)
+  const peer = usePeer()
+  // Real when this phone is a member and no state is forced for a screenshot
+  const live = !state && !demo && !!peer.state?.joined
+  const [stage, setStage] = useState(state === 'done' ? STAGES.length : state === 'error' ? 2 : 0)
+  const [failed, setFailed] = useState(state === 'error')
+  const [reason, setReason] = useState('')
+  const [progress, setProgress] = useState(0)
+  const done = stage >= STAGES.length
+  const started = useRef(false)
+
+  const send = async (d: Draft) => {
+    setFailed(false)
+    setStage(0)
+    try {
+      const media = await readMedia(d)
+      await peer.call('publish', { draft: { what: d.what, where: d.where, region: getState().region, when: d.when, tags: [], parent: d.parent, delay: d.delay, media } })
+      setStage(STAGES.length)
+      peer.refresh()
+    } catch (err: any) {
+      setReason(err.message)
+      setFailed(true)
+    }
+  }
+
+  useEffect(() => {
+    if (!live || started.current) return
+    started.current = true
+    send(draft)
+  }, [live])
+
+  useEffect(() => {
+    if (!live || !peer.stage) return
+    const i = LIVE.indexOf(peer.stage)
+    if (i >= 0) setStage((s) => Math.max(s, peer.stage === 'wipe' ? 4 : i))
+  }, [peer.stage, live])
+
+  useEffect(() => {
+    if (live) return
+    if (done) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      return
+    }
+    if (failed) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+      return
+    }
+    if (STAGES[stage].title === 'Uploading') {
+      const iv = setInterval(() => setProgress((p) => Math.min(1, p + 0.04)), STAGES[stage].ms / 25)
+      const t = setTimeout(() => setStage((s) => s + 1), STAGES[stage].ms)
+      return () => {
+        clearInterval(iv)
+        clearTimeout(t)
+      }
+    }
+    const t = setTimeout(() => setStage((s) => s + 1), STAGES[stage].ms)
+    return () => clearTimeout(t)
+  }, [stage, done, failed])
+
+  // Back to the feed, not to the Report tab the user came from
+  const close = () => {
+    resetDraft()
+    router.dismissAll()
+    router.navigate('/(tabs)')
+  }
+
+  return (
+    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={[styles.page, { paddingTop: insets.top + 48, paddingBottom: insets.bottom + space.xxl }]}>
+      <View style={styles.hero}>
+        <View style={[styles.mark, { backgroundColor: c.surface, borderColor: failed ? c.bad : c.line }]}>
+          <Mark size={56} color={failed ? c.bad : done ? c.accent : c.muted} />
+        </View>
+        <T style={[type.display, { textAlign: 'center' }]}>{done ? 'Sent' : failed ? 'Couldn’t reach a seeder' : 'Sending your report'}</T>
+        <T style={[type.callout, { textAlign: 'center', maxWidth: 420 }]} color={c.secondary}>
+          {done && live
+            ? draft.delay === 'now'
+              ? 'A seeder holds it now, and nothing is left on this phone'
+              : draft.delay === 'tonight'
+                ? 'A seeder holds it and lists it after midnight. Nothing is left on this phone'
+                : 'A seeder holds it and lists it in 1 to 3 hours. Nothing is left on this phone'
+            : done
+            ? draft.delay === 'now'
+              ? 'It is public now. Three seeders hold it'
+              : 'Goes public in about 2 hours'
+            : failed
+              ? live
+                ? reason
+                : 'Your report stays encrypted in memory until it sends or you close the app'
+              : 'Keep Testigo open. You can lock your phone'}
+        </T>
+      </View>
+
+      <Group>
+        {STAGES.map((s0, i) => {
+          // Phones have no Tor client yet: the live path reaches the seeder directly
+          const s = live && s0.title === 'Connecting through Tor' ? { ...s0, title: 'Connecting to a seeder' } : s0
+          const st = i < stage ? 'done' : i === stage ? (failed ? 'bad' : 'now') : 'next'
+          return (
+            <View key={s0.title} style={[styles.stage, i < STAGES.length - 1 && { borderBottomColor: c.line, borderBottomWidth: StyleSheet.hairlineWidth }]}>
+              <View style={styles.stageIcon}>
+                <Icon
+                  name={st === 'done' ? 'checkmark.circle.fill' : st === 'bad' ? 'exclamationmark.circle.fill' : st === 'now' ? 'circle.dotted' : 'circle'}
+                  size={20}
+                  color={st === 'done' ? c.good : st === 'bad' ? c.bad : st === 'now' ? c.accent : c.muted}
+                />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={styles.between}>
+                  <T style={type.callout} color={st === 'next' ? c.muted : c.text}>
+                    {s.title}
+                  </T>
+                  {s.title === 'Uploading' && st !== 'next' && !live ? (
+                    <T style={type.mono} color={c.secondary}>
+                      {Math.round((st === 'done' ? 1 : progress) * 100)}%
+                    </T>
+                  ) : null}
+                </View>
+                {s.title === 'Uploading' && st === 'now' && !live ? (
+                  <View style={[styles.bar, { backgroundColor: c.raised }]}>
+                    <View style={[styles.barFill, { backgroundColor: c.accent, width: `${progress * 100}%` }]} />
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          )
+        })}
+      </Group>
+
+      <View style={styles.actions}>
+        {done ? <Button title="Done" onPress={close} /> : null}
+        {failed ? (
+          <>
+            <Button
+              title="Try another seeder"
+              icon="arrow.clockwise"
+              onPress={() => {
+                if (live) return send(draft)
+                setFailed(false)
+                setStage(2)
+              }}
+            />
+            <Button title="Discard report" kind="destructive" onPress={close} />
+          </>
+        ) : null}
+        {!done && !failed && !live ? <Button title="Cancel" kind="secondary" onPress={close} /> : null}
+      </View>
+    </ScrollView>
+  )
+}
+
+const styles = StyleSheet.create({
+  page: { paddingHorizontal: space.page, gap: space.section, maxWidth: 600, width: '100%', alignSelf: 'center' },
+  hero: { alignItems: 'center', gap: space.m },
+  mark: { width: 104, height: 104, borderRadius: 32, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, marginBottom: space.s },
+  stage: { flexDirection: 'row', gap: space.m, padding: space.l },
+  stageIcon: { width: 24, paddingTop: 1 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  bar: { height: 4, borderRadius: 2, marginTop: space.s, overflow: 'hidden' },
+  barFill: { height: 4, borderRadius: 2 },
+  actions: { gap: space.m }
+})

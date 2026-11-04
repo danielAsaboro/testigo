@@ -5,10 +5,14 @@
   "type": "module",
   "main": "index.js",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./check": "./check.js",
+    "./fields": "./fields.js"
   },
   "license": "Apache-2.0",
   "dependencies": {
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0",
     "@semaphore-protocol/core": "^4.14.5",
     "b4a": "^1.9.0",
     "hypercore-crypto": "^3.7.0"

@@ -2,3 +2,4 @@ node_modules/
 packages/authorship/artifacts/
 leak-test/out/
 .testigo/
+.DS_Store
