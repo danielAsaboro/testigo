@@ -193,7 +193,13 @@ function Clean({ draft, live }: { draft: Draft; live: boolean }) {
           const keep = draft.unblurred[uri] || []
           return (
             <View key={uri} style={{ width: w, aspectRatio: p ? p.width / p.height : 4 / 3, borderRadius: radius.card, overflow: 'hidden', backgroundColor: c.surface }}>
-              <Image source={p?.uri || uri} style={StyleSheet.absoluteFill} contentFit="cover" />
+              {p?.video ? (
+                <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+                  <Icon name="video.fill" size={32} color={c.secondary} />
+                </View>
+              ) : (
+                <Image source={p?.uri || uri} style={StyleSheet.absoluteFill} contentFit="cover" />
+              )}
               {p?.faces?.map((f, i) => (
                 <Pressable
                   key={i}
@@ -215,10 +221,13 @@ function Clean({ draft, live }: { draft: Draft; live: boolean }) {
 
       <Card style={{ gap: space.l }}>
         <CleanRow icon="location.slash.fill" title="Location, device and time removed" detail="Re-encoded on this phone before sending" />
+        {draft.media.some((m) => draft.prepared[m]?.video) ? (
+          <CleanRow icon="waveform.slash" title="Sound removed from video" detail="Voices can identify you and bystanders" />
+        ) : null}
         {pending.length ? (
           <CleanRow icon="face.dashed" title="Looking for faces" detail="On this phone, with nothing sent" warn />
         ) : failed || unscanned ? (
-          <CleanRow icon="face.dashed" title="Check for faces yourself" detail="This photo couldn’t be scanned" warn />
+          <CleanRow icon="face.dashed" title="Check for faces yourself" detail={draft.media.some((m) => draft.prepared[m]?.video) ? 'Faces in video aren’t found yet' : 'This photo couldn’t be scanned'} warn />
         ) : (
           <CleanRow
             icon="face.dashed.fill"

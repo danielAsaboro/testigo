@@ -8,7 +8,7 @@ export type Draft = {
   media: string[]
   // Per picked file: a re-encoded local copy with no metadata, the faces
   // Vision found in it, and the faces the author chose to leave visible
-  prepared: Record<string, { uri: string; width: number; height: number; faces: Face[] | null }>
+  prepared: Record<string, { uri: string; width: number; height: number; faces: Face[] | null; video: boolean }>
   unblurred: Record<string, number[]>
   recognisable: boolean | null
   what: string

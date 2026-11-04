@@ -4,14 +4,19 @@
 // faces blurred.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { File } from 'expo-file-system'
-import { blurFaces, detectFaces, Face } from '../modules/face-blur'
+import { blurFaces, cleanVideo, detectFaces, Face } from '../modules/face-blur'
+
+export const isVideo = (uri: string) => /\.(mov|mp4|m4v)$/i.test(uri)
 
 export async function prepare(uri: string) {
+  // Videos: a picture-only MP4 with no tags. Faces in video aren't found yet,
+  // so faces is null and the screen asks the author to check
+  if (isVideo(uri)) return { uri: await cleanVideo(uri), width: 16, height: 9, faces: null, video: true }
   const image = await ImageManipulator.manipulate(uri).resize({ width: 2048 }).renderAsync()
   const out = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.9 })
   // null means the scan failed: the screen must not say "no faces"
   const faces = await detectFaces(out.uri).catch(() => null)
-  return { uri: out.uri, width: out.width, height: out.height, faces }
+  return { uri: out.uri, width: out.width, height: out.height, faces, video: false }
 }
 
 // The bytes to send: the cleaned copy with every face blurred except those

@@ -23,17 +23,17 @@ const STAGES = [
 // The peer's stage names, in order (src/phone.js publish)
 const LIVE = ['clean', 'prove', 'connect', 'upload', 'confirmed', 'wipe']
 
-// The cleaned copies made in the Clean step (lib/media.ts), with faces
-// blurred. Videos aren't cleaned on the phone yet, so they're refused rather
-// than sent with their metadata.
+// The cleaned copies made in the Clean step (lib/media.ts): photos with
+// faces blurred, videos re-encoded without sound or metadata.
 async function readMedia(d: Draft) {
   return Promise.all(
     d.media.map(async (uri, i) => {
-      if (/\.(mov|mp4|m4v)$/i.test(uri)) throw new Error('Videos can’t be cleaned on this phone yet. Send photos only')
       const prepared = d.prepared[uri] || (await prepare(uri))
       const base64 = await finalBytes(prepared, d.unblurred[uri])
       discard(prepared)
-      return { name: `photo-${i + 1}.jpg`, type: 'image/jpeg', base64 }
+      return prepared.video
+        ? { name: `clip-${i + 1}.mp4`, type: 'video/mp4', base64 }
+        : { name: `photo-${i + 1}.jpg`, type: 'image/jpeg', base64 }
     })
   )
 }
