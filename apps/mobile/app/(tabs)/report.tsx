@@ -151,7 +151,7 @@ function Evidence({ draft }: { draft: Draft }) {
 
 function Clean({ draft, live }: { draft: Draft; live: boolean }) {
   const c = useColors()
-  const { width } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const frame = Math.min(width - space.page * 2, 720)
   const [failed, setFailed] = useState(false)
   const pending = draft.media.filter((m) => !draft.prepared[m])
@@ -189,10 +189,13 @@ function Clean({ draft, live }: { draft: Draft; live: boolean }) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.m }}>
         {draft.media.map((uri) => {
           const p = draft.prepared[uri]
-          const w = draft.media.length > 1 ? frame * 0.82 : frame
+          // Fit the photo in half the screen's height, so a portrait shot
+          // doesn't push the questions below the fold
+          const ratio = p ? p.width / p.height : 4 / 3
+          const w = Math.min(draft.media.length > 1 ? frame * 0.82 : frame, height * 0.5 * ratio)
           const keep = draft.unblurred[uri] || []
           return (
-            <View key={uri} style={{ width: w, aspectRatio: p ? p.width / p.height : 4 / 3, borderRadius: radius.card, overflow: 'hidden', backgroundColor: c.surface }}>
+            <View key={uri} style={{ width: w, aspectRatio: ratio, borderRadius: radius.card, overflow: 'hidden', backgroundColor: c.surface }}>
               {p?.video ? (
                 <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
                   <Icon name="video.fill" size={32} color={c.secondary} />

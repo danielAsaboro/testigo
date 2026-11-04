@@ -22,6 +22,7 @@ export type BoardEntry = {
   parent: string | null
   groupId: string | null
   proof: boolean
+  witness?: number
   storedAt: number
   media: { path: string; type: string; size: number; hash: string }[]
 }
@@ -37,7 +38,7 @@ export type GroupInfo = {
   member: boolean
 }
 
-export type Check = { id: 'signed' | 'unchanged' | 'group'; ok: boolean; reason?: string | null; groupId?: string | null }
+export type Check = { id: 'signed' | 'unchanged' | 'witnessed' | 'group'; ok: boolean; reason?: string | null; groupId?: string | null; storedAt?: number | null }
 
 export type Opened = {
   key: string

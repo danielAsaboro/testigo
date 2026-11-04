@@ -21,12 +21,14 @@ import fs from '#fs'
 import Corestore from 'corestore'
 import Hyperdrive from 'hyperdrive'
 import Hyperswarm from 'hyperswarm'
+import DHT from 'hyperdht'
 import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
 import { Identity } from '@semaphore-protocol/identity'
 import { check } from '@testigo/authorship/check'
 import { dailyScope, postMessage, today } from '@testigo/authorship/fields'
 import { Board } from './board.js'
+import { RECEIPT, checkReceipt } from './witness.js'
 import { decodeInvite, openJoinChannel } from './join.js'
 import { openChannel } from './protocol.js'
 import { Post, POST_FILE, AUTHORSHIP_FILE } from './post.js'
@@ -205,11 +207,14 @@ export class Phone extends EventEmitter {
         })
       }
 
+      const witnessed = await this._witnessed(hex, drive)
+
       // Hypercore checked every block against the drive key's signature on
       // the way in, so a post that loaded at all is signed by its key.
       const checks = [
         { id: 'signed', ok: true },
         { id: 'unchanged', ok: unchanged },
+        { id: 'witnessed', ok: witnessed.ok, reason: witnessed.reason, storedAt: witnessed.storedAt },
         { id: 'group', ok: group.ok, reason: group.reason, groupId: authorship && authorship.groupId }
       ]
       // Copies: the peers serving this drive right now, plus this phone's own
@@ -218,6 +223,27 @@ export class Phone extends EventEmitter {
     } finally {
       if (!this.seeding.has(hex)) await drive.close()
     }
+  }
+
+  // Finds the board entry for this post and checks the seeder's receipt
+  // (src/witness.js) against this phone's copy
+  async _witnessed(hex, drive) {
+    for (const board of this.boards.values()) {
+      const sortKey = await board.bee.get('by-key/' + hex)
+      if (!sortKey) continue
+      const entry = await board.bee.get(sortKey.value)
+      const witnessKey = await board.bee.get('meta/witness')
+      if (!entry || entry.value.witness === undefined || !witnessKey) break
+      // A session per check; Corestore shares the one underlying core
+      const core = this.store.get({ key: b4a.from(witnessKey.value, 'hex'), valueEncoding: RECEIPT })
+      try {
+        await core.ready()
+        return await checkReceipt(core, entry.value.witness, drive)
+      } finally {
+        await core.close()
+      }
+    }
+    return { ok: false, reason: 'No seeder has witnessed this post', storedAt: null }
   }
 
   async seed(hex, on = true) {
@@ -279,33 +305,36 @@ export class Phone extends EventEmitter {
     }
   }
 
-  // Offers a post to whoever serves the board's topic, from a one-off swarm
-  // with a fresh keypair, so the upload isn't tied to this phone's reader
-  // identity. Still not anonymous: the seeder sees this IP. Real reports go
-  // over Tor (uploader.js); iOS has no Tor client yet.
+  // Uploads straight to the seeder's HyperDHT key (meta/upload on its
+  // board) from a one-off DHT node and a fresh keypair, so the upload shares
+  // nothing with this phone's reader identity: no topic is announced or
+  // looked up, and the connection is Noise-encrypted and holepunched. Still
+  // not anonymous: the seeder sees this IP. Real reports go over Tor
+  // (uploader.js); iOS has no Tor client yet.
   async _offer(post, board, { timeout, onstage }) {
-    const swarm = new Hyperswarm({ bootstrap: this.bootstrap })
+    const meta = await board.bee.get('meta/upload', { wait: true, timeout })
+    if (!meta) throw new Error('This group’s seeder takes no uploads')
+    const dht = new DHT({ bootstrap: this.bootstrap })
     try {
+      const socket = dht.connect(b4a.from(meta.value, 'hex'), { keyPair: DHT.keyPair() })
       return await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Couldn’t reach a seeder')), timeout)
-        let sent = false
-        swarm.on('connection', (conn) => {
-          if (sent) return conn.destroy()
-          sent = true
-          onstage('upload')
-          const stream = post.store.replicate(conn)
-          const channel = openChannel(stream, {
-            onresult: (r) => {
-              clearTimeout(timer)
-              resolve(r)
-            }
-          })
-          channel.offer.send({ key: post.key })
+        socket.once('error', (err) => {
+          clearTimeout(timer)
+          reject(new Error(err.code === 'PEER_CONNECTION_FAILED' ? 'The seeder is busy or offline' : 'Couldn’t reach a seeder'))
         })
-        swarm.join(board.discoveryKey, { server: false, client: true })
+        socket.once('open', () => onstage('upload'))
+        const stream = post.store.replicate(socket)
+        const channel = openChannel(stream, {
+          onresult: (r) => {
+            clearTimeout(timer)
+            resolve(r)
+          }
+        })
+        channel.offer.send({ key: post.key })
       })
     } finally {
-      await swarm.destroy()
+      await dht.destroy()
     }
   }
 

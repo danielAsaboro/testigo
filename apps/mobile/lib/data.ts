@@ -22,6 +22,12 @@ function checkResults(checks: Check[], group: string | null): CheckResult[] {
     if (x.id === 'signed') return { id: 'signed', ok: x.ok, title: 'Signed by its post key', detail: 'Ed25519 · key used once' }
     if (x.id === 'unchanged')
       return { id: 'unchanged', ok: x.ok, title: x.ok ? 'Unchanged since publishing' : 'A file doesn’t match its hash', detail: 'Every file checked against post.json' }
+    if (x.id === 'witnessed') {
+      const at = x.storedAt ? new Date(x.storedAt).toTimeString().slice(0, 5) : null
+      return x.ok
+        ? { id: 'timestamp', ok: true, title: `Stored by a seeder at ${at}`, detail: 'Seeder-signed receipt matches this exact version' }
+        : { id: 'timestamp', ok: false, title: 'Not matched to a seeder receipt', detail: x.reason || 'No receipt' }
+    }
     return x.ok
       ? { id: 'group', ok: true, title: `Written by a member of ${group || 'the group'}`, detail: 'Semaphore proof · member not revealed' }
       : { id: 'group', ok: false, title: 'Not proven to be from the group', detail: x.reason || 'No group proof' }
@@ -47,7 +53,7 @@ function toPost(entry: BoardEntry, open: Opened | undefined, all: BoardEntry[], 
     // Until opened, show what the seeder checked; the verify screen re-checks
     checks: open
       ? checkResults(open.checks, group)
-      : checkResults([{ id: 'signed', ok: true }, { id: 'unchanged', ok: true }, { id: 'group', ok: entry.proof, reason: entry.proof ? null : 'No group proof' }], group),
+      : checkResults([{ id: 'signed', ok: true }, { id: 'unchanged', ok: true }, { id: 'witnessed', ok: entry.witness !== undefined, storedAt: entry.storedAt }, { id: 'group', ok: entry.proof, reason: entry.proof ? null : 'No group proof' }], group),
     tags: entry.tags || []
   }
 }

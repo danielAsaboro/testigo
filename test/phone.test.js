@@ -59,7 +59,7 @@ test('join with an invite, publish with a proof, a second phone reads, verifies 
   t.is(feed[0].what, 'Roadblock at the bridge')
 
   const opened = await bob.open(key)
-  t.alike(opened.checks.map((c) => c.ok), [true, true, true], 'signed, unchanged, from the group')
+  t.alike(opened.checks.map((c) => c.ok), [true, true, true, true], 'signed, unchanged, witnessed, from the group')
   t.is(b4a.toString(opened.media[0].data), 'not really a jpeg')
 
   t.ok(await bob.seed(key, true), 'keeps a copy')

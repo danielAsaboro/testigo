@@ -18,6 +18,7 @@ import b4a from 'b4a'
 import { openChannel } from './protocol.js'
 import { verifyPost } from './verify.js'
 import { Board } from './board.js'
+import { RECEIPT, witness } from './witness.js'
 import { POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
 export class Seeder extends EventEmitter {
@@ -28,7 +29,8 @@ export class Seeder extends EventEmitter {
   // acceptUnproven: also store posts that carry no group proof, flagged as
   //   such on the board. iPads can't make Semaphore proofs yet (no
   //   WebAssembly under BareKit), so a development seeder turns this on.
-  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false } = {}) {
+  // maxUploads: uploads taken at once; the HyperDHT firewall refuses more
+  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false, maxUploads = 8 } = {}) {
     super()
     this.store = new Corestore(dir)
     this.roots = new Set([...roots].map(String))
@@ -43,6 +45,9 @@ export class Seeder extends EventEmitter {
     // Posts stored but not yet due on the board. A local core nobody else
     // knows the key of, so the schedule survives a restart without leaking.
     this.pending = new Hyperbee(this.store.get({ name: 'pending' }), { keyEncoding: 'utf-8', valueEncoding: 'json' })
+    this.witness = this.store.get({ name: 'witness', valueEncoding: RECEIPT })
+    this.maxUploads = maxUploads
+    this.uploads = new Set()
     this.timers = new Set()
     this.server = net.createServer((socket) => this._onupload(socket))
 
@@ -61,12 +66,41 @@ export class Seeder extends EventEmitter {
   async ready() {
     await this.board.ready()
     await this.pending.ready()
-    if (this.swarm) this.swarm.join(this.board.discoveryKey, { server: true, client: false })
+    await this.witness.ready()
+    if (this.swarm) {
+      this.swarm.join(this.board.discoveryKey, { server: true, client: false })
+      await this._listenForUploads()
+    }
+    await this.board.bee.put('meta/witness', b4a.toString(this.witness.key, 'hex'))
 
     // After a restart, serve everything already on the board again, and
     // put back the timers for posts that aren't due yet
-    for (const entry of await this.board.list({ limit: 10_000 })) await this._serve(b4a.from(entry.key, 'hex'))
+    for (const entry of await this.board.list({ limit: 10_000 })) {
+      const drive = await this._serve(b4a.from(entry.key, 'hex'))
+      // Posts stored before the witness log existed get a receipt now
+      if (entry.witness === undefined) await this.board.add(drive.key, { ...entry, witness: await witness(this.witness, drive, entry.storedAt) })
+    }
     for await (const { key, value } of this.pending.createReadStream()) this._schedule(key, value)
+  }
+
+  // Phones upload straight to this seeder's HyperDHT key: no topic to
+  // announce or look up, Noise-encrypted, holepunched through NATs. The key
+  // is derived from the store, so it survives restarts, and is published on
+  // the board as meta/upload. The firewall turns uploads away while the
+  // seeder is busy, before any handshake work is spent on them.
+  async _listenForUploads() {
+    const keyPair = await this.store.createKeyPair('upload')
+    this.uploadServer = this.swarm.dht.createServer(
+      { firewall: () => this.uploads.size >= this.maxUploads },
+      (socket) => {
+        this.uploads.add(socket)
+        socket.once('close', () => this.uploads.delete(socket))
+        socket.on('error', () => {})
+        this._attach(this.store.replicate(socket))
+      }
+    )
+    await this.uploadServer.listen(keyPair)
+    await this.board.bee.put('meta/upload', b4a.toString(keyPair.publicKey, 'hex'))
   }
 
   async _serve(key) {
@@ -153,12 +187,14 @@ export class Seeder extends EventEmitter {
 
     await drive.download('/').done()
     this.drives.set(id, drive)
+    // A signed receipt for exactly this version, before anything is public
+    const receipt = await witness(this.witness, drive)
 
     // TODO(stem phase): forward to a random chain of other seeders before
     // announcing, so the receiving seeder is not always the first announcer.
     // See docs/roadmap.md.
     const { what, where = null, region = null, when = null, tags = [], media = [], parent = null, publishAfter = 0 } = verdict.post
-    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof }
+    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof, witness: receipt }
 
     // The author asked for a delay so the posting time doesn't point to
     // them. The seeder holds it; the phone can wipe its copy right away.
@@ -197,11 +233,13 @@ export class Seeder extends EventEmitter {
   async close() {
     this.closing = true
     for (const timer of this.timers) clearTimeout(timer)
+    if (this.uploadServer) await this.uploadServer.close()
     for (const socket of this.sockets) socket.destroy()
     await new Promise((resolve) => this.server.close(resolve))
     for (const drive of this.drives.values()) await drive.close()
     await this.board.close()
     await this.pending.close()
+    await this.witness.close()
     await this.store.close()
   }
 }
