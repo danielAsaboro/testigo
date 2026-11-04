@@ -62,6 +62,10 @@ const commands = {
     }))
     return { ...res, media, seeding: phone.seeding.has(key) }
   },
+  async thumb({ key }) {
+    const t = await phone.thumb(key)
+    return t && `data:${t.type};base64,${b4a.toString(t.data, 'base64')}`
+  },
   seed: ({ key, on }) => phone.seed(key, on),
   setPins: (pins) => phone.setPins(pins),
   // The duress PIN wipes everything and answers like a fresh install would

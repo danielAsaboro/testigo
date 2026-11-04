@@ -7,7 +7,8 @@
   "exports": {
     ".": "./index.js",
     "./check": "./check.js",
-    "./fields": "./fields.js"
+    "./fields": "./fields.js",
+    "./nullifiers": "./nullifiers.js"
   },
   "license": "Apache-2.0",
   "dependencies": {

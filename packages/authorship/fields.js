@@ -43,3 +43,12 @@ export async function knownRoot(roots, root) {
   for (const r of roots || []) if (String(r) === String(root)) return true
   return false
 }
+
+// Proofs are accepted for today and yesterday (UTC) only, so a member can't
+// reach for an old day's slots, and spent nullifiers need keeping two days
+export function inWindow(date, now = new Date()) {
+  const day = Date.parse(date + 'T00:00:00Z')
+  if (Number.isNaN(day)) return false
+  const today = Date.parse(now.toISOString().slice(0, 10) + 'T00:00:00Z')
+  return day === today || day === today - 86_400_000
+}

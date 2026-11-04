@@ -34,7 +34,7 @@ export async function verifyPost(drive, { roots, limit, nullifiers, timeout = 30
     nullifiers
   })
 
-  return { ...res, post, groupId: authorship.groupId }
+  return { ...res, post, groupId: authorship.groupId, nullifier: authorship.proof && String(authorship.proof.nullifier) }
 }
 
 // Media hashes live in post.json, so the proof covers them too. Use this after

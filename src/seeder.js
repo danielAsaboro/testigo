@@ -19,6 +19,7 @@ import { openChannel } from './protocol.js'
 import { verifyPost } from './verify.js'
 import { Board } from './board.js'
 import { validRoot } from './members.js'
+import { NullifierSet } from '@testigo/authorship/nullifiers'
 import { RECEIPT, witness } from './witness.js'
 import { POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
@@ -38,7 +39,7 @@ export class Seeder extends EventEmitter {
     this.limit = limit
     this.swarm = swarm
     this.fetchTimeout = fetchTimeout
-    this.nullifiers = new Map()
+    this.nullifiers = new NullifierSet()
     this.drives = new Map()
     this.sockets = new Set()
     this.acceptUnproven = acceptUnproven
@@ -76,8 +77,13 @@ export class Seeder extends EventEmitter {
 
     // After a restart, serve everything already on the board again, and
     // put back the timers for posts that aren't due yet
+    const day = Math.floor(Date.now() / 86_400_000)
     for (const entry of await this.board.list({ limit: 10_000 })) {
       const drive = await this._serve(b4a.from(entry.key, 'hex'))
+      // Spent nullifiers come back from the last two days of the board, so a
+      // restart can't be used to post twice in one slot
+      const storedDay = Math.floor(entry.storedAt / 86_400_000)
+      if (entry.nullifier && storedDay >= day - 1) this.nullifiers.set(entry.nullifier, drive.key, storedDay)
       // Posts stored before the witness log existed get a receipt now
       if (entry.witness === undefined) await this.board.add(drive.key, { ...entry, witness: await witness(this.witness, drive, entry.storedAt) })
     }
@@ -178,6 +184,7 @@ export class Seeder extends EventEmitter {
     const drive = new Hyperdrive(this.store.session(), key)
     await drive.ready()
 
+    this.nullifiers.prune(Math.floor(Date.now() / 86_400_000) - 1)
     // Check the small files first, so spam costs us two blocks, not a video.
     const verdict = await this._check(drive)
 
@@ -195,7 +202,7 @@ export class Seeder extends EventEmitter {
     // announcing, so the receiving seeder is not always the first announcer.
     // See docs/roadmap.md.
     const { what, where = null, region = null, when = null, tags = [], media = [], parent = null, publishAfter = 0 } = verdict.post
-    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof, witness: receipt }
+    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof, nullifier: verdict.nullifier || null, witness: receipt }
 
     // The author asked for a delay so the posting time doesn't point to
     // them. The seeder holds it; the phone can wipe its copy right away.

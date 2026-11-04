@@ -5,9 +5,6 @@ import { useEffect, useState } from 'react'
 import { BoardEntry, Check, Opened, usePeer } from './peer'
 import { CheckResult, Post, postById, posts as demoPosts } from './mock'
 
-// Opened drives, kept for this run only: the device stores nothing it shows
-const opened = new Map<string, Opened>()
-
 export const isKey = (id: string) => /^[0-9a-f]{64}$/i.test(id)
 
 export function ago(ms: number) {
@@ -81,13 +78,13 @@ export function useFeed(demo: boolean) {
   if (!live) return { live: false, loading: !demo && !peer.ready, posts: demo ? demoPosts : [], error: null, entries: [] as BoardEntry[] }
   const group = peer.state?.group?.name || null
   const top = (entries || []).filter((e) => !e.parent)
-  return { live: true, loading: entries === null, posts: top.map((e) => toPost(e, opened.get(e.key), entries || [], group)), error, entries: entries || [] }
+  return { live: true, loading: entries === null, posts: top.map((e) => toPost(e, undefined, entries || [], group)), error, entries: entries || [] }
 }
 
 // One post, opened from its drive (or a demo post by id)
 export function usePost(id: string) {
   const peer = usePeer()
-  const [open, setOpen] = useState<Opened | undefined>(opened.get(id))
+  const [open, setOpen] = useState<Opened | undefined>(undefined)
   const [entries, setEntries] = useState<BoardEntry[]>([])
   const [error, setError] = useState<string | null>(null)
   const real = isKey(id)
@@ -98,10 +95,7 @@ export function usePost(id: string) {
     peer.call<BoardEntry[]>('feed').then((e) => !cancelled && setEntries(e)).catch(() => {})
     peer
       .call<Opened>('open', { key: id })
-      .then((o) => {
-        opened.set(id, o)
-        if (!cancelled) setOpen(o)
-      })
+      .then((o) => !cancelled && setOpen(o))
       .catch((err) => !cancelled && setError(err.message))
     return () => {
       cancelled = true
@@ -116,19 +110,16 @@ export function usePost(id: string) {
   return { post: entry ? toPost(entry, open, entries, group) : null, loading: !open && !error, error, open, setOpen }
 }
 
-// For feed cards: the first image of a real post, fetched once
+// For feed cards: only the first photo of a real post (src/phone.js thumb)
 export function useThumb(post: Post) {
   const peer = usePeer()
-  const [uri, setUri] = useState<string | null>(post.media[0] || opened.get(post.key)?.media.find((m) => m.uri)?.uri || null)
+  const [uri, setUri] = useState<string | null>(post.media[0] || null)
   useEffect(() => {
     if (uri || !isKey(post.key) || !peer.ready) return
     let cancelled = false
     peer
-      .call<Opened>('open', { key: post.key })
-      .then((o) => {
-        opened.set(post.key, o)
-        if (!cancelled) setUri(o.media.find((m) => m.uri)?.uri || null)
-      })
+      .call<string | null>('thumb', { key: post.key })
+      .then((u) => !cancelled && setUri(u))
       .catch(() => {})
     return () => {
       cancelled = true

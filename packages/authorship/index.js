@@ -17,10 +17,11 @@ import { Group } from '@semaphore-protocol/group'
 import { generateProof, verifyProof } from '@semaphore-protocol/proof'
 import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
-import { TREE_DEPTH, dailyScope, knownRoot, postMessage, today } from './fields.js'
+import { TREE_DEPTH, dailyScope, inWindow, knownRoot, postMessage, today } from './fields.js'
 
 export { TREE_DEPTH, dailyScope, corroborationScope, postMessage, today } from './fields.js'
 export { check } from './check.js'
+export { NullifierSet } from './nullifiers.js'
 
 export const ARTIFACTS_DIR = fileURLToPath(new URL('./artifacts', import.meta.url))
 
@@ -88,6 +89,7 @@ export async function verify(authorship, { postKey, contentHash, roots, limit = 
   if (!proof) return reject('missing proof')
 
   if (!Number.isInteger(slot) || slot < 0 || slot >= limit) return reject('slot over the daily limit')
+  if (!inWindow(date)) return reject('proof is for another day')
   if (proof.merkleTreeDepth !== TREE_DEPTH) return reject('wrong tree depth')
   if (!(await knownRoot(roots, proof.merkleTreeRoot))) return reject('unknown or retired group root')
   if (BigInt(proof.message) !== postMessage(postKey, contentHash)) return reject('proof is for another post')

@@ -27,6 +27,7 @@ import b4a from 'b4a'
 import { Identity } from '@semaphore-protocol/identity'
 import { check } from '@testigo/authorship/check'
 import { dailyScope, postMessage, today } from '@testigo/authorship/fields'
+import { NullifierSet } from '@testigo/authorship/nullifiers'
 import { Board } from './board.js'
 import { readGroup, toList, validRoot } from './members.js'
 import { RECEIPT, checkReceipt } from './witness.js'
@@ -44,7 +45,7 @@ export class Phone extends EventEmitter {
     this.bootstrap = bootstrap
     this.boards = new Map()
     this.seeding = new Map()
-    this.nullifiers = new Map()
+    this.nullifiers = new NullifierSet()
     this.state = { member: null, boards: [], slots: { date: null, used: 0 } }
     this.swarm.on('connection', (conn) => this._onconnection(conn))
     this.swarm.on('update', () => this.emit('peers', this.swarm.connections.size))
@@ -230,6 +231,28 @@ export class Phone extends EventEmitter {
       // Copies: the peers serving this drive right now, plus this phone's own
       const copies = drive.core.peers.length + (this.seeding.has(hex) ? 1 : 0)
       return { key: hex, post, media, checks, copies }
+    } finally {
+      if (!this.seeding.has(hex)) await drive.close()
+    }
+  }
+
+  // The first image of a post, for a feed card: the path and hash come from
+  // the board entry, so only that one blob is fetched, never post.json, the
+  // proof or the other media
+  async thumb(hex, { timeout = 30_000 } = {}) {
+    let image = null
+    for (const board of this.boards.values()) {
+      const sortKey = await board.bee.get('by-key/' + hex)
+      const entry = sortKey && (await board.bee.get(sortKey.value))
+      image = entry && entry.value.media.find((m) => m.type.startsWith('image/'))
+      if (image) break
+    }
+    if (!image) return null
+    const drive = await this._drive(hex)
+    try {
+      const data = await drive.get(image.path, { wait: true, timeout })
+      if (!data || b4a.toString(crypto.hash(data), 'hex') !== image.hash) return null
+      return { type: image.type, data }
     } finally {
       if (!this.seeding.has(hex)) await drive.close()
     }
