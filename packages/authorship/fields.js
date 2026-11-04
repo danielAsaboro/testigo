@@ -35,3 +35,11 @@ function toField(data) {
   // 32 bytes as a bigint. Semaphore hashes it down into the SNARK field.
   return BigInt('0x' + b4a.toString(crypto.hash(b4a.from(data)), 'hex'))
 }
+
+// `roots` is a list of valid roots, or an async predicate root => boolean
+// for when the valid set lives on a board and is too large to list
+export async function knownRoot(roots, root) {
+  if (typeof roots === 'function') return !!(await roots(String(root)))
+  for (const r of roots || []) if (String(r) === String(root)) return true
+  return false
+}

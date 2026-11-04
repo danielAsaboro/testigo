@@ -17,6 +17,7 @@ import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
 import { createGroup } from '@testigo/authorship'
 import { encodeInvite, openJoinChannel } from './join.js'
+import { WIDTH, commitmentBytes, indexOf, memberKey, readGroup, rootKey, toList } from './members.js'
 
 export { JOIN_PROTOCOL, encodeInvite, decodeInvite, openJoinChannel } from './join.js'
 
@@ -30,8 +31,13 @@ export class Editor {
     this.name = name
     this.dailyLimit = dailyLimit
     this.editors = editors
-    this.commitments = []
-    this.roots = []
+    // Members as one flat buffer of 32-byte commitments, grown by doubling,
+    // and the Semaphore tree kept alongside so a join hashes one path
+    // (log n) instead of rebuilding the whole tree
+    this.flat = new Uint8Array(64 * WIDTH)
+    this.count = 0
+    this.group = createGroup()
+    this.epoch = 0
     this.invites = new Map()
     this.onchange = null
   }
@@ -39,16 +45,42 @@ export class Editor {
   async ready() {
     await this.board.ready()
     const node = await this.board.bee.get('group/' + this.id)
-    if (node) {
-      this.commitments = node.value.commitments
-      this.roots = node.value.roots
-    } else {
-      await this._publish(true)
+    if (!node) return this._publish(true, null)
+    this.epoch = node.value.epoch || 0
+    // Boards from before this layout kept every commitment and root in the header
+    if (Array.isArray(node.value.commitments)) {
+      for (const c of node.value.commitments) this._push(c)
+      const batch = this.board.bee.batch()
+      for (let i = 0; i < this.count; i++) await batch.put(memberKey(this.id, i), this._hex(i))
+      for (const r of node.value.roots || []) await batch.put(rootKey(this.id, r), { epoch: this.epoch })
+      await batch.flush()
+      return this._publish(true, null)
     }
+    const g = await readGroup(this.board)
+    for (let i = 0; i < g.count; i++) this._push(BigInt('0x' + b4a.toString(g.flat.subarray(i * WIDTH, (i + 1) * WIDTH), 'hex')))
   }
 
   get root() {
-    return this.roots[this.roots.length - 1] || null
+    return this.count ? String(this.group.root) : null
+  }
+
+  get commitments() {
+    return toList(this.flat, this.count)
+  }
+
+  _push(commitment) {
+    if ((this.count + 1) * WIDTH > this.flat.byteLength) {
+      const grown = new Uint8Array(this.flat.byteLength * 2)
+      grown.set(this.flat)
+      this.flat = grown
+    }
+    this.flat.set(commitmentBytes(commitment), this.count * WIDTH)
+    this.group.addMember(BigInt(commitment))
+    return this.count++
+  }
+
+  _hex(i) {
+    return b4a.toString(this.flat.subarray(i * WIDTH, (i + 1) * WIDTH), 'hex')
   }
 
   invite({ ttl = INVITE_TTL } = {}) {
@@ -76,36 +108,43 @@ export class Editor {
     }
     if (!/^\d{1,78}$/.test(commitment)) return { ok: false, reason: 'Bad commitment' }
     this.invites.delete(id)
-    if (!this.commitments.includes(commitment)) {
-      this.commitments.push(commitment)
-      await this._publish(true)
-    }
+    if (indexOf(this.flat, this.count, commitmentBytes(commitment)) === -1) await this.add(commitment)
     return { ok: true, reason: null }
   }
 
   async add(commitment) {
-    this.commitments.push(String(commitment))
-    await this._publish(true)
+    const index = this._push(commitment)
+    await this._publish(true, index)
   }
 
+  // Semaphore keeps the tree's shape: a removed member's leaf becomes zero
   async remove(commitment) {
-    this.commitments = this.commitments.filter((x) => x !== String(commitment))
-    await this._publish(false)
+    const index = indexOf(this.flat, this.count, commitmentBytes(commitment))
+    if (index === -1) return
+    this.flat.fill(0, index * WIDTH, (index + 1) * WIDTH)
+    this.group.removeMember(index)
+    await this._publish(false, index)
   }
 
-  async _publish(keepRoots) {
-    const root = this.commitments.length ? String(createGroup(this.commitments).root) : null
-    this.roots = keepRoots ? [...this.roots, root].filter(Boolean) : [root].filter(Boolean)
-    this.roots = [...new Set(this.roots)]
-    await this.board.bee.put('group/' + this.id, {
+  // Writes the changed member, the new root and the small header in one
+  // batch: a constant amount per change, whatever the group's size
+  async _publish(keepRoots, index) {
+    if (!keepRoots) this.epoch++
+    const root = this.root
+    const batch = this.board.bee.batch()
+    if (index !== null) await batch.put(memberKey(this.id, index), this._hex(index))
+    if (root) await batch.put(rootKey(this.id, root), { epoch: this.epoch })
+    await batch.put('group/' + this.id, {
       id: this.id,
       name: this.name,
       dailyLimit: this.dailyLimit,
       editors: this.editors,
-      commitments: this.commitments,
-      roots: this.roots,
+      count: this.count,
+      epoch: this.epoch,
+      root,
       updatedAt: Date.now()
     })
-    if (this.onchange) this.onchange(this.roots)
+    await batch.flush()
+    if (this.onchange) this.onchange(root)
   }
 }

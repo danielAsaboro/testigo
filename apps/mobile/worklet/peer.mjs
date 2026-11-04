@@ -41,9 +41,15 @@ function start() {
 
 const commands = {
   async state() {
-    return { joined: phone.joined, group: await phone.group(), peers: phone.swarm.connections.size, boards: phone.state.boards, slotsLeft: await phone.slotsLeft(), hasPins: phone.hasPins }
+    const g = await phone.group()
+    // The member buffer stays in the worklet: the screens need the count
+    const group = g && { ...g, flat: undefined }
+    return { joined: phone.joined, group, peers: phone.swarm.connections.size, boards: phone.state.boards, slotsLeft: await phone.slotsLeft(), hasPins: phone.hasPins }
   },
-  join: ({ code }) => phone.join(code),
+  join: async ({ code }) => {
+    const g = await phone.join(code)
+    return g && { ...g, flat: undefined }
+  },
   follow: ({ board }) => phone.follow(board).then(() => true),
   feed: () => phone.feed(),
   refresh: () => phone.refresh().then(() => true),

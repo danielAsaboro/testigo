@@ -28,6 +28,7 @@ import { Identity } from '@semaphore-protocol/identity'
 import { check } from '@testigo/authorship/check'
 import { dailyScope, postMessage, today } from '@testigo/authorship/fields'
 import { Board } from './board.js'
+import { readGroup, toList, validRoot } from './members.js'
 import { RECEIPT, checkReceipt } from './witness.js'
 import { decodeInvite, openJoinChannel } from './join.js'
 import { openChannel } from './protocol.js'
@@ -54,6 +55,11 @@ export class Phone extends EventEmitter {
     try {
       this.state = { ...this.state, ...JSON.parse(fs.readFileSync(this.dir + '/state.json', 'utf8')) }
     } catch {}
+    // States saved before the commitment was stored alongside the identity
+    if (this.state.member && !this.state.commitment) {
+      this.state.commitment = String(Identity.import(this.state.member).commitment)
+      this._save()
+    }
     for (const hex of this.state.boards) await this.follow(hex)
   }
 
@@ -121,6 +127,7 @@ export class Phone extends EventEmitter {
     if (!res.ok) throw new Error(res.reason)
 
     this.state.member = member.export()
+    this.state.commitment = commitment
     this._save()
     // The editors answer once their board lists this member; wait until
     // this phone has caught up to that version
@@ -134,23 +141,26 @@ export class Phone extends EventEmitter {
   }
 
   // The group of the first followed board, with this member's standing
+  // (src/members.js: members come back as one flat buffer, never a list)
   async group() {
     for (const board of this.boards.values()) {
-      for await (const { value } of board.bee.createReadStream({ gt: 'group/', lt: 'group0' })) {
-        const member = this.state.member ? String(Identity.import(this.state.member).commitment) : null
-        return { ...value, member: !!member && value.commitments.includes(member) }
-      }
+      const g = await readGroup(board, this.commitment)
+      if (g) return g
     }
     return null
   }
 
-  async roots() {
-    const out = []
-    for (const board of this.boards.values()) {
-      for await (const { value } of board.bee.createReadStream({ gt: 'group/', lt: 'group0' })) out.push(...value.roots)
-    }
-    return out
+  // Saved with the identity at join, so nothing re-derives it per read
+  get commitment() {
+    return this.state.commitment || null
   }
+
+  // Whether a root is valid on any followed board (src/members.js)
+  async validRoot(root) {
+    for (const board of this.boards.values()) if (await validRoot(board, root)) return true
+    return false
+  }
+
 
   // Looks every followed board up again, for pull to refresh
   async refresh() {
@@ -202,7 +212,7 @@ export class Phone extends EventEmitter {
         group = await check(authorship, {
           postKey: drive.key,
           contentHash: crypto.hash(raw),
-          roots: await this.roots(),
+          roots: (root) => this.validRoot(root),
           nullifiers: this.nullifiers
         })
       }
@@ -286,7 +296,7 @@ export class Phone extends EventEmitter {
       onstage('prove')
       const proof = await this.prove({
         member: this.state.member,
-        commitments: group.commitments,
+        commitments: toList(group.flat, group.count),
         message: String(postMessage(key, contentHash)),
         scope: String(dailyScope(group.id, date, slot))
       })

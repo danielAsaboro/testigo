@@ -2,7 +2,7 @@
 // plain JavaScript (groth16.js). Phones use this; so can anyone else.
 
 import b4a from 'b4a'
-import { TREE_DEPTH, dailyScope, postMessage } from './fields.js'
+import { TREE_DEPTH, dailyScope, knownRoot, postMessage } from './fields.js'
 import { verifyProof } from './groth16.js'
 
 export async function check(authorship, { postKey, contentHash, roots, limit = 3, nullifiers = new Map() }) {
@@ -11,7 +11,7 @@ export async function check(authorship, { postKey, contentHash, roots, limit = 3
 
   if (!Number.isInteger(slot) || slot < 0 || slot >= limit) return reject('slot over the daily limit')
   if (proof.merkleTreeDepth !== TREE_DEPTH) return reject('wrong tree depth')
-  if (!new Set([...(roots || [])].map(String)).has(String(proof.merkleTreeRoot))) return reject('unknown or retired group root')
+  if (!(await knownRoot(roots, proof.merkleTreeRoot))) return reject('unknown or retired group root')
   if (BigInt(proof.message) !== postMessage(postKey, contentHash)) return reject('proof is for another post')
   if (BigInt(proof.scope) !== dailyScope(groupId, date, slot)) return reject('proof is for another scope')
 

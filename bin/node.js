@@ -38,10 +38,8 @@ const editor = new Editor(seeder.board, GROUP)
 
 await seeder.ready()
 await editor.ready()
-seeder.setRoots(editor.roots)
-editor.onchange = (roots) => {
-  seeder.setRoots(roots)
-  console.log('Group now has', editor.commitments.length, 'members')
+editor.onchange = () => {
+  console.log('Group now has', editor.count, 'members')
 }
 seeder.on('peer', (stream) => editor.attach(stream))
 seeder.on('stored', ({ key }) => console.log('Stored', b4a.toString(key, 'hex')))

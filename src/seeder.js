@@ -18,6 +18,7 @@ import b4a from 'b4a'
 import { openChannel } from './protocol.js'
 import { verifyPost } from './verify.js'
 import { Board } from './board.js'
+import { validRoot } from './members.js'
 import { RECEIPT, witness } from './witness.js'
 import { POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
@@ -222,7 +223,8 @@ export class Seeder extends EventEmitter {
       }
     }
     const verdict = await verifyPost(drive, {
-      roots: this.roots,
+      // Fixed roots (tests, other groups) or any valid root on this board
+      roots: async (root) => this.roots.has(root) || (await validRoot(this.board, root)),
       limit: this.limit,
       nullifiers: this.nullifiers,
       timeout: this.fetchTimeout

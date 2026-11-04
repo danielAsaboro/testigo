@@ -21,7 +21,7 @@ export default function Join() {
   const [joined, setJoined] = useState<GroupInfo | null>(null)
   const peer = usePeer()
   const group = joined
-    ? { name: joined.name, members: joined.commitments.length, editors: joined.editors, dailyLimit: joined.dailyLimit }
+    ? { name: joined.name, members: joined.count, editors: joined.editors, dailyLimit: joined.dailyLimit }
     : { ...demoGroup, members: demoGroup.members + 1 }
 
   // An invite arrives from the scanner or a testigo://onboarding/join?code= link

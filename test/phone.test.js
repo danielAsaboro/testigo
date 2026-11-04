@@ -19,7 +19,6 @@ async function node(t, testnet) {
   const editor = new Editor(seeder.board, { id: 'g', name: 'Test group' })
   await seeder.ready()
   await editor.ready()
-  editor.onchange = (roots) => seeder.setRoots(roots)
   seeder.on('peer', (stream) => editor.attach(stream))
   t.teardown(async () => {
     await seeder.swarm.destroy()
@@ -39,7 +38,7 @@ test('join with an invite, publish with a proof, a second phone reads, verifies 
   const group = await alice.join(editor.invite())
   t.is(group.name, 'Test group')
   t.ok(group.member, 'the editors added this phone')
-  t.is(editor.commitments.length, 1)
+  t.is(editor.count, 1)
 
   const stages = []
   const { key } = await alice.publish(

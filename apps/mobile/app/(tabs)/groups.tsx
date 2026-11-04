@@ -17,7 +17,7 @@ export default function Groups() {
   const group = real
     ? {
         name: real.name,
-        members: real.commitments.length,
+        members: real.count,
         editors: real.editors,
         dailyLimit: real.dailyLimit,
         postsToday: 0,

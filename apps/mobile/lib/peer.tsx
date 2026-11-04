@@ -32,7 +32,7 @@ export type GroupInfo = {
   name: string
   dailyLimit: number
   editors: number
-  commitments: string[]
+  count: number
   roots: string[]
   updatedAt: number
   member: boolean
