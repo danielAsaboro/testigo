@@ -24,8 +24,10 @@
 //   phone's address and the boards it follows. Sending a report is then
 //   refused unless `allowDirect` is set, which is for development.
 //
-// Saved in dir/state.json: the member's secret and the followed boards. A
-// duress PIN deletes dir.
+// The member's secret, the followed boards and today's report count are kept
+// sealed in dir/vault (src/vault.js). With PINs set the phone starts locked:
+// it knows nothing and connects to nothing until unlock(pin). The duress PIN
+// deletes dir.
 
 import { EventEmitter } from '#events'
 import fs from '#fs'
@@ -45,19 +47,23 @@ import { RECEIPT, checkReceipt } from './witness.js'
 import { decodeInvite, openJoinChannel, parseOnion } from './join.js'
 import { connectViaSocks } from './tor.js'
 import { uploadPost } from './uploader.js'
+import { Vault } from './vault.js'
 import { openChannel } from './protocol.js'
 import { Post, POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
 export class Phone extends EventEmitter {
   // minGroup: publish() refuses below this many members unless the draft
   //   says allowSmallGroup. A proof hides you among the group and no further.
-  constructor(dir, { bootstrap, prove, tor = null, allowDirect = false, minGroup = 5 } = {}) {
+  // vaultKey: 32 bytes from the device's keychain that seal the saved state
+  // pinCost: Argon2id cost for PINs (src/vault.js)
+  constructor(dir, { bootstrap, prove, tor = null, allowDirect = false, minGroup = 5, vaultKey = null, pinCost } = {}) {
     super()
     this.dir = dir
     this.prove = prove
     this.tor = tor
     this.allowDirect = allowDirect
     this.minGroup = minGroup
+    this.vault = new Vault(dir + '/vault', { deviceKey: vaultKey, cost: pinCost })
     this.store = new Corestore(dir + '/store')
     this.swarm = tor ? null : new Hyperswarm({ bootstrap })
     this.link = null // tor: the one stream to the seeder that reading goes over
@@ -80,9 +86,38 @@ export class Phone extends EventEmitter {
   }
 
   async ready() {
+    fs.mkdirSync(this.dir, { recursive: true })
+    const { status, state } = this.vault.load()
+    if (status === 'locked') return
+    if (status === 'open') return this._load(state)
+
+    // A state.json from before the vault: seal it and remove the plain copy.
+    // Its PIN hashes can't be carried over, so the PINs have to be set again.
     try {
-      this.state = { ...this.state, ...JSON.parse(fs.readFileSync(this.dir + '/state.json', 'utf8')) }
+      const { pins, ...old } = JSON.parse(fs.readFileSync(this.dir + '/state.json', 'utf8'))
+      this.state = { ...this.state, ...old }
+      this._save()
+      fs.rmSync(this.dir + '/state.json', { force: true })
     } catch {}
+    await this._load(this.state)
+  }
+
+  get locked() {
+    return this.vault.locked
+  }
+
+  // 'unlock', 'duress' or 'wrong'. On 'unlock' the phone loads its state and
+  // goes online; on 'duress' the caller erases.
+  async unlock(pin) {
+    if (!this.vault.hasPins) return 'unlock'
+    const { result, state } = this.vault.unlock(pin)
+    if (result === 'unlock' && !this._loaded) await this._load(state)
+    return result
+  }
+
+  async _load(state) {
+    this._loaded = true
+    this.state = { ...this.state, ...state }
     // States saved before the commitment was stored alongside the identity
     if (this.state.member && !this.state.commitment) {
       this.state.commitment = String(Identity.import(this.state.member).commitment)
@@ -97,7 +132,7 @@ export class Phone extends EventEmitter {
 
   _save() {
     fs.mkdirSync(this.dir, { recursive: true })
-    fs.writeFileSync(this.dir + '/state.json', JSON.stringify(this.state))
+    this.vault.save(this.state)
   }
 
   _onconnection(conn) {
@@ -494,24 +529,18 @@ export class Phone extends EventEmitter {
     this._cover = null
   }
 
-  // PINs are kept as salted hashes in state.json. The duress PIN erases dir.
+  // Seals the state under the two PINs (src/vault.js)
   setPins({ unlock, duress }) {
-    const salt = crypto.randomBytes(16)
-    const hash = (pin) => b4a.toString(crypto.hash(b4a.concat([salt, b4a.from(pin)])), 'hex')
-    this.state.pins = { salt: b4a.toString(salt, 'hex'), unlock: hash(unlock), duress: hash(duress) }
-    this._save()
+    this.vault.setPins({ unlock, duress }, this.state)
   }
 
   get hasPins() {
-    return !!this.state.pins
+    return this.vault.hasPins
   }
 
   // 'unlock', 'duress' or 'wrong'
   checkPin(pin) {
-    const pins = this.state.pins
-    if (!pins) return 'unlock'
-    const h = b4a.toString(crypto.hash(b4a.concat([b4a.from(pins.salt, 'hex'), b4a.from(pin)])), 'hex')
-    return h === pins.unlock ? 'unlock' : h === pins.duress ? 'duress' : 'wrong'
+    return this.unlock(pin)
   }
 
   // Reports this member can still send today

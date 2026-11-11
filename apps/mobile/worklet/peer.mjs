@@ -25,7 +25,14 @@ const config = Bare.argv[1] ? JSON.parse(Bare.argv[1]) : {}
 let phone = start()
 
 function start() {
-  const p = new Phone(root, { prove: proveInApp, tor: config.tor || null, allowDirect: !config.tor, minGroup: config.minGroup ?? 5 })
+  const p = new Phone(root, {
+    prove: proveInApp,
+    tor: config.tor || null,
+    allowDirect: !config.tor,
+    minGroup: config.minGroup ?? 5,
+    // 32 bytes the app keeps in the Keychain; without it the vault is sealed by the PINs alone
+    vaultKey: config.vaultKey ? b4a.from(config.vaultKey, 'hex') : null
+  })
   p.startCover()
   // Hyperswarm emits 'update' often; tell the app only when something changed,
   // and coalesce board appends into one 'feed' event per tick
@@ -49,6 +56,8 @@ function start() {
 
 const commands = {
   async state() {
+    // Locked: the phone can't tell the screens anything, only that a PIN is due
+    if (phone.locked) return { locked: true, joined: true, hasPins: true, group: null, peers: 0, tor: !!phone.tor, boards: [], slotsLeft: 0 }
     const g = await phone.group()
     // The member buffer stays in the worklet: the screens need the count
     const group = g && { ...g, flat: undefined }
@@ -78,7 +87,7 @@ const commands = {
   setPins: (pins) => phone.setPins(pins),
   // The duress PIN wipes everything and answers like a fresh install would
   async checkPin({ pin }) {
-    const res = phone.checkPin(pin)
+    const res = await phone.checkPin(pin)
     if (res === 'duress') {
       await commands.erase()
       return 'unlock'
