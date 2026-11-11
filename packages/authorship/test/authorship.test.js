@@ -1,10 +1,11 @@
 import test from 'brittle'
 import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
-import { createMember, createGroup, createPostKey, prove, verify, close } from '../index.js'
+import { createMember, createGroup, createPostKey, prove, verify, close, today } from '../index.js'
 
 const GROUP = 'nuevo-laredo-1'
-const DATE = '2026-11-03'
+// Proofs are accepted for today and yesterday only (fields.js inWindow)
+const DATE = today()
 
 function setup() {
   const members = [createMember(), createMember(), createMember()]
