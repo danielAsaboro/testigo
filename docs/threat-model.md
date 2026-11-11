@@ -9,6 +9,20 @@ Full version, with sources: the "Testigo: anonymity design" tab of the design do
 | Infiltrator | Join a group, post fakes, flood | Discredit the record | Proofs cap each member at `limit` posts a day. Seeders check the proof before downloading media. |
 | Curious seeder | Log IPs and timing | Data to sell or hand over | Uploads arrive from 127.0.0.1 through the onion service. The seeder never logs remote addresses. |
 
+## What an observer can link, and what stops it
+
+| Observation | Who sees it | Defence in the code | Test |
+|---|---|---|---|
+| The phone's address when it reads, joins or sends | Peers, DHT nodes, the seeder | A phone given a SOCKS port never creates a Hyperswarm or HyperDHT node; everything goes to the seeder's onion (`src/phone.js`) | `test/hidden.test.js` |
+| That reading and an upload came from one place | The seeder | Each upload logs in to Tor under a fresh name, so it rides its own circuit (`src/tor.js`) | `test/hidden.test.js` |
+| When a report was sent | Anyone following the board or the receipt log | The delay travels in the upload offer, not the post. Seeders list in batches on a tick with their own jitter and write the receipt then, not on upload (`src/seeder.js`) | `test/timing.test.js` |
+| How much was sent | The author's ISP, matched against public media sizes | Posts are padded to a size bucket (`src/post.js`) | `test/timing.test.js` |
+| That a phone uploaded at all | The author's ISP | Every member's phone sends decoys at random times; the seeder downloads and discards them | `test/hidden.test.js` |
+| A group too small to hide in | Anyone | `publish()` refuses under `minGroup` members unless the author insists | `test/hidden.test.js` |
+| The member's secret, boards and today's count on a seized phone | Whoever holds the phone | Sealed in `dir/vault` under Argon2id(PIN) mixed with a Keychain key; two equal slots, no stored hash; locked phones load and connect nothing (`src/vault.js`) | `test/vault.test.js` |
+
+Still open on iOS: the app does not yet run a Tor client or keep the vault key in the Keychain, so the iPad build passes neither `tor` nor `vaultKey` to the worklet and falls back to `allowDirect`. Until that lands, an iPad's reports show the seeder its address.
+
 ## Not defended
 
 - A watcher on both ends of the Tor circuit can correlate an upload by timing and size. Padding and delays (milestone 4) raise the cost. Only a mixnet answers it.
