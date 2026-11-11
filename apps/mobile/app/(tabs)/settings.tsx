@@ -22,7 +22,9 @@ export default function Settings() {
         if (!getState().draft.media.length) setDraft({ delay: DELAY_KEYS[i] })
       }
     )
-  const [cautious, setCautious] = useState(false)
+  // On only when the worklet itself says it runs through tor
+  const onTor = !!peer.state?.tor
+  const torValue = onTor ? 'On' : peer.tor.error ? 'Off' : peer.tor.progress < 100 ? `Connecting ${peer.tor.progress}%` : 'Off'
   const [blur, setBlur] = useState(true)
 
   return (
@@ -39,12 +41,16 @@ export default function Settings() {
 
       <SectionLabel>Reading</SectionLabel>
       <Group>
-        <Row icon="eye.slash" title="Blur photos until tapped" trailing={<Switch value={blur} onValueChange={setBlur} trackColor={{ true: c.accent }} />} />
-        <Row icon="network.badge.shield.half.filled" title="Read through Tor" trailing={<Switch value={cautious} onValueChange={setCautious} trackColor={{ true: c.accent }} />} last />
+        <Row icon="eye.slash" title="Blur photos until tapped" trailing={<Switch value={blur} onValueChange={setBlur} trackColor={{ true: c.accent }} />} last />
       </Group>
-      {cautious ? null : (
-        <T style={[type.footnote, styles.note]} color={c.muted}>
-          Seeders and other readers can see your IP address
+
+      <SectionLabel>Network</SectionLabel>
+      <Group>
+        <Row icon="network.badge.shield.half.filled" title="Tor" value={torValue} last />
+      </Group>
+      {onTor ? null : (
+        <T style={[type.footnote, styles.note]} color={peer.tor.error ? c.bad : c.muted}>
+          {peer.tor.error ? `${peer.tor.error}. ` : ''}Seeders and other readers can see your IP address
         </T>
       )}
 

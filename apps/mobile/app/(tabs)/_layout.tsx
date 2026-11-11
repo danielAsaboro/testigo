@@ -2,7 +2,8 @@ import { Redirect, useGlobalSearchParams } from 'expo-router'
 import { NativeTabs } from 'expo-router/unstable-native-tabs'
 import { getState, setState, useStore } from '../../lib/store'
 import { View } from 'react-native'
-import { useColors } from '../../lib/theme'
+import { useColors, type } from '../../lib/theme'
+import { T } from '../../lib/ui'
 import { usePeer } from '../../lib/peer'
 
 export default function Tabs() {
@@ -18,7 +19,16 @@ export default function Tabs() {
   if (!isDemo) {
     // Wait for the peer to say whether this phone has joined, so a member
     // isn't shown onboarding for a moment on launch
-    if (!peer.ready || !peer.state) return <View style={{ flex: 1, backgroundColor: c.bg }} />
+    if (!peer.ready || !peer.state)
+      return (
+        <View style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>
+          {peer.tor.progress > 0 && peer.tor.progress < 100 && !peer.tor.error ? (
+            <T style={type.footnote} color={c.muted}>
+              Connecting to Tor {peer.tor.progress}%
+            </T>
+          ) : null}
+        </View>
+      )
     if (peer.state.joined && peer.state.hasPins && !unlocked) return <Redirect href="/lock" />
   }
   if (!onboarded && !(peer.state?.joined && peer.state?.hasPins)) return <Redirect href="/onboarding" />

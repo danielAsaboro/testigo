@@ -21,7 +21,7 @@ Full version, with sources: the "Testigo: anonymity design" tab of the design do
 | A group too small to hide in | Anyone | `publish()` refuses under `minGroup` members unless the author insists | `test/hidden.test.js` |
 | The member's secret, boards and today's count on a seized phone | Whoever holds the phone | Sealed in `dir/vault` under Argon2id(PIN) mixed with a Keychain key; two equal slots, no stored hash; locked phones load and connect nothing (`src/vault.js`) | `test/vault.test.js` |
 
-Still open on iOS: the app does not yet run a Tor client or keep the vault key in the Keychain, so the iPad build passes neither `tor` nor `vaultKey` to the worklet and falls back to `allowDirect`. Until that lands, an iPad's reports show the seeder its address.
+On iOS the app runs tor in-process (iCepa's Tor.framework, `apps/mobile/modules/tor`) with a SOCKS port on 127.0.0.1, and starts the worklet with `tor` only once tor has bootstrapped. The vault key is 32 random bytes in the Keychain, readable only while the device is unlocked and never backed up or synced (`apps/mobile/lib/peer.tsx`). If tor fails to start, the worklet runs without it and falls back to `allowDirect`, and Settings says so: that device's reports then show the seeder its address.
 
 ## Not defended
 
