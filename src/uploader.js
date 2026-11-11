@@ -11,7 +11,8 @@
 import { openChannel } from './protocol.js'
 import { AUTHORSHIP_FILE } from './post.js'
 
-export async function uploadPost(post, { connect, timeout = 10 * 60_000 } = {}) {
+// delay: ms the seeder should hold the post before listing it
+export async function uploadPost(post, { connect, delay = 0, timeout = 10 * 60_000 } = {}) {
   if (!(await post.drive.exists(AUTHORSHIP_FILE))) throw new Error('Sign the post before uploading it')
 
   const socket = await connect()
@@ -41,7 +42,7 @@ export async function uploadPost(post, { connect, timeout = 10 * 60_000 } = {}) 
         }
       })
 
-      channel.offer.send({ key: post.key })
+      channel.offer.send({ key: post.key, delay })
     })
   } finally {
     stream.destroy()

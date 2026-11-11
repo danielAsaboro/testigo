@@ -74,14 +74,8 @@ test('a delayed report is stored now and listed on the board only when due', asy
   // Stand in for a 1 to 3 hour delay with a short one
   const draft = { what: 'Later', media: [{ name: 'a.jpg', type: 'image/jpeg', data: b4a.from('x') }], delay: 'soon' }
   const published = new Promise((resolve) => seeder.once('published', resolve))
-  const post = await import('../src/post.js')
-  const seal = post.Post.prototype.seal
-  post.Post.prototype.seal = function (d) {
-    return seal.call(this, { ...d, publishAfter: Date.now() + 1500 })
-  }
-  t.teardown(() => {
-    post.Post.prototype.seal = seal
-  })
+  const offer = phone._offer
+  phone._offer = (post, board, opts) => offer.call(phone, post, board, { ...opts, delay: 1500 })
 
   const { key } = await phone.publish(draft)
   t.is((await seeder.board.list()).length, 0, 'not on the board yet')

@@ -9,6 +9,7 @@
 //   /post.json        the report: structured fields plus a hash of each file
 //   /authorship.json  the Semaphore proof over the drive key and post.json
 //   /media/<name>     cleaned media
+//   /pad              random bytes up to the next size bucket
 
 import { rm } from '#fs/promises'
 import { pipelinePromise, Transform } from 'streamx'
@@ -20,6 +21,7 @@ import b4a from 'b4a'
 
 export const POST_FILE = '/post.json'
 export const AUTHORSHIP_FILE = '/authorship.json'
+export const PAD_FILE = '/pad'
 
 export class Post {
   constructor(dir, store, drive) {
@@ -66,15 +68,17 @@ export class Post {
   // Writes post.json and returns the hash the authorship proof must cover.
   // Fields are structured on purpose: free prose identifies its writer.
   // parent: the key of the post this one corroborates, if any
-  // publishAfter: ms since epoch; seeders hold the post off their boards until then
-  async seal({ what, where = null, region = null, when = null, tags = [], parent = null, publishAfter = 0 }) {
+  // Nothing about when the post was made or sent goes in here: the publish
+  // delay travels in the upload offer (protocol.js), for the seeder alone.
+  async seal({ what, where = null, region = null, when = null, tags = [], parent = null }) {
     if (this.contentHash) throw new Error('Post is already sealed')
 
-    const post = { version: 1, what, where, region, when, tags, parent, publishAfter, media: this.media }
+    const post = { version: 1, what, where, region, when, tags, parent, media: this.media }
     const buf = b4a.from(JSON.stringify(post))
 
     await this.drive.put(POST_FILE, buf)
     this.contentHash = crypto.hash(buf)
+    await this._pad(buf.byteLength + this.media.reduce((n, m) => n + m.size, 0))
     return { key: this.key, contentHash: this.contentHash }
   }
 
@@ -89,10 +93,41 @@ export class Post {
   }
 
   // Deletes the throwaway store. Call it after a seeder answered "stored".
+  // Fills the drive up to the next size bucket with random bytes. Someone
+  // watching the uploader's line sees how much was sent; with padding that
+  // number is shared by every post in the bucket instead of matching one
+  // post's public media sizes.
+  async _pad(size) {
+    let left = bucket(size) - size
+    if (left <= 0) return
+    const ws = this.drive.createWriteStream(PAD_FILE)
+    while (left > 0) {
+      const chunk = crypto.randomBytes(Math.min(left, 1 << 20))
+      left -= chunk.byteLength
+      if (!ws.write(chunk)) await new Promise((resolve) => ws.once('drain', resolve))
+    }
+    await new Promise((resolve, reject) => {
+      ws.once('error', reject)
+      ws.once('close', resolve)
+      ws.end()
+    })
+  }
+
   async wipe() {
     await this.close()
     await rm(this.dir, { recursive: true, force: true })
   }
+}
+
+// Buckets are 64 KB, then 1 and 1.5 times each power of two: at most half
+// again as much to send, and a few dozen sizes in all.
+export function bucket(size) {
+  let b = 64 * 1024
+  while (b < size) {
+    if (b * 1.5 >= size) return b * 1.5
+    b *= 2
+  }
+  return b
 }
 
 class StreamHasher extends Transform {

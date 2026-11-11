@@ -33,7 +33,11 @@ process.on('unhandledRejection', (err) => console.error('Error', err))
 
 await mkdir(ROOT, { recursive: true })
 const swarm = new Hyperswarm()
-const seeder = new Seeder(join(ROOT, 'seeder'), { swarm })
+// Posts are listed in batches every five minutes after a random hold of up to
+// ten, so the time a post appears says little about when it was sent. --dev
+// lists at once, for working on the app.
+const dev = process.argv.includes('--dev')
+const seeder = new Seeder(join(ROOT, 'seeder'), { swarm, tick: dev ? 0 : 5 * 60_000, jitter: dev ? 0 : 10 * 60_000 })
 const editor = new Editor(seeder.board, GROUP)
 
 await seeder.ready()

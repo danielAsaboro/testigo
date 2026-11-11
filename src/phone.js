@@ -314,7 +314,7 @@ export class Phone extends EventEmitter {
     try {
       onstage('clean')
       for (const m of draft.media) await post.addMediaBuffer(m.name, m.data, { type: m.type })
-      const { key, contentHash } = await post.seal({ ...draft, publishAfter: publishAfter(draft.delay) })
+      const { key, contentHash } = await post.seal(draft)
 
       onstage('prove')
       const proof = await this.prove({
@@ -326,7 +326,7 @@ export class Phone extends EventEmitter {
       await post.sign({ version: 1, groupId: group.id, date, slot, proof })
 
       onstage('connect')
-      const res = await this._offer(post, [...this.boards.values()][0], { timeout, onstage })
+      const res = await this._offer(post, [...this.boards.values()][0], { timeout, onstage, delay: publishDelay(draft.delay) })
       if (!res.stored) throw new Error(res.reason || 'The seeder refused the report')
 
       this.state.slots.used++
@@ -344,7 +344,7 @@ export class Phone extends EventEmitter {
   // looked up, and the connection is Noise-encrypted and holepunched. Still
   // not anonymous: the seeder sees this IP. Real reports go over Tor
   // (uploader.js); iOS has no Tor client yet.
-  async _offer(post, board, { timeout, onstage }) {
+  async _offer(post, board, { timeout, onstage, delay = 0 }) {
     const meta = await board.bee.get('meta/upload', { wait: true, timeout })
     if (!meta) throw new Error('This group’s seeder takes no uploads')
     const dht = new DHT({ bootstrap: this.bootstrap })
@@ -364,7 +364,7 @@ export class Phone extends EventEmitter {
             resolve(r)
           }
         })
-        channel.offer.send({ key: post.key })
+        channel.offer.send({ key: post.key, delay })
       })
     } finally {
       await dht.destroy()
@@ -412,15 +412,16 @@ export class Phone extends EventEmitter {
   }
 }
 
-// When the seeder should list a report. A random delay means the posting time
-// doesn't point at the moment the phone was in that place.
-export function publishAfter(delay, now = Date.now()) {
-  const minutes = (n) => n * 60_000
-  if (delay === 'hours') return now + minutes(60 + Math.random() * 120)
+// How long the seeder should hold a report, in ms. A random delay means the
+// posting time doesn't point at the moment the phone was in that place. It
+// goes to the seeder in the upload offer and is never written into the post.
+export function publishDelay(delay, now = Date.now()) {
+  const minutes = (n) => Math.round(n * 60_000)
+  if (delay === 'hours') return minutes(60 + Math.random() * 120)
   if (delay === 'tonight') {
     const midnight = new Date(now)
     midnight.setHours(24, 0, 0, 0)
-    return midnight.getTime() + minutes(Math.random() * 90)
+    return midnight.getTime() - now + minutes(Math.random() * 90)
   }
   return 0
 }

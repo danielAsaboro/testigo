@@ -2,25 +2,29 @@
 // replicates the cores.
 //
 // Corestore replication never sends core keys, so the uploader has to tell
-// the seeder which drive to take. The offer is just the drive key, since the
-// proof travels inside the drive. The seeder fetches the post, checks its
+// the seeder which drive to take. The offer is the drive key, since the
+// proof travels inside the drive, plus how long to hold the post back. The
+// delay is told to the seeder alone: written into the post, it would let any
+// reader subtract it and get the upload time back. The seeder fetches the post, checks its
 // proof, downloads every block and only then answers. The uploader can wipe
 // its copy once the answer is "stored".
 
 import Protomux from 'protomux'
 import c from 'compact-encoding'
 
-export const PROTOCOL = 'testigo/upload/v1'
+export const PROTOCOL = 'testigo/upload/v2'
 
 const offer = {
   preencode(state, m) {
     c.fixed32.preencode(state, m.key)
+    c.uint.preencode(state, m.delay || 0)
   },
   encode(state, m) {
     c.fixed32.encode(state, m.key)
+    c.uint.encode(state, m.delay || 0)
   },
   decode(state) {
-    return { key: c.fixed32.decode(state) }
+    return { key: c.fixed32.decode(state), delay: c.uint.decode(state) }
   }
 }
 

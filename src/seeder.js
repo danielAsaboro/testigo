@@ -23,6 +23,8 @@ import { NullifierSet } from '@testigo/authorship/nullifiers'
 import { RECEIPT, witness } from './witness.js'
 import { POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
+const DAY = 24 * 60 * 60_000
+
 export class Seeder extends EventEmitter {
   // roots: group roots this seeder accepts posts from, as published by the
   //   groups' editors. A seeder only stores what it chose to vouch for.
@@ -32,13 +34,21 @@ export class Seeder extends EventEmitter {
   //   such on the board. iPads can't make Semaphore proofs yet (no
   //   WebAssembly under BareKit), so a development seeder turns this on.
   // maxUploads: uploads taken at once; the HyperDHT firewall refuses more
-  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false, maxUploads = 8 } = {}) {
+  // tick: ms. Posts are listed only on multiples of it, in batches, and
+  //   stamped with the tick. The board and the receipt log are public and
+  //   replicate live, so without batching the moment an entry appears is the
+  //   moment of the upload, whatever the entry says. 0 lists at once (tests).
+  // jitter: ms. A random extra hold of up to this much on every post, chosen
+  //   here so it holds even for an uploader that asked for no delay.
+  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false, maxUploads = 8, tick = 0, jitter = 0 } = {}) {
     super()
     this.store = new Corestore(dir)
     this.roots = new Set([...roots].map(String))
     this.limit = limit
     this.swarm = swarm
     this.fetchTimeout = fetchTimeout
+    this.tick = tick
+    this.jitter = jitter
     this.nullifiers = new NullifierSet()
     this.drives = new Map()
     this.sockets = new Set()
@@ -127,9 +137,9 @@ export class Seeder extends EventEmitter {
     const publish = async () => {
       this.timers.delete(timer)
       if (this.closing) return
-      await this.board.add(b4a.from(id, 'hex'), { ...entry, storedAt: Date.now() })
+      const { publishAt, ...rest } = entry
+      await this._list(b4a.from(id, 'hex'), rest, this.tick ? publishAt : Date.now())
       await this.pending.del(id)
-      await this._serve(b4a.from(id, 'hex'))
       this.emit('published', { key: id })
     }
     const timer = setTimeout(() => publish().catch(() => {}), Math.max(0, entry.publishAt - Date.now()))
@@ -165,19 +175,19 @@ export class Seeder extends EventEmitter {
     const channel = openChannel(stream, {
       // Don't return the promise. Protomux corks the stream until a batch's
       // handlers settle, and _accept needs the stream to fetch the post.
-      onoffer: ({ key }) => {
-        this._onoffer(channel, key)
+      onoffer: ({ key, delay }) => {
+        this._onoffer(channel, key, delay)
       }
     })
   }
 
-  async _onoffer(channel, key) {
-    const res = await this._accept(key).catch((err) => ({ stored: false, reason: err.message }))
+  async _onoffer(channel, key, delay) {
+    const res = await this._accept(key, delay).catch((err) => ({ stored: false, reason: err.message }))
     channel.result.send(res)
     this.emit(res.stored ? 'stored' : 'rejected', { key, reason: res.reason })
   }
 
-  async _accept(key) {
+  async _accept(key, delay = 0) {
     const id = b4a.toString(key, 'hex')
     if (this.drives.has(id)) return { stored: true, reason: null }
 
@@ -195,27 +205,41 @@ export class Seeder extends EventEmitter {
 
     await drive.download('/').done()
     this.drives.set(id, drive)
-    // A signed receipt for exactly this version, before anything is public
-    const receipt = await witness(this.witness, drive)
 
     // TODO(stem phase): forward to a random chain of other seeders before
     // announcing, so the receiving seeder is not always the first announcer.
     // See docs/roadmap.md.
-    const { what, where = null, region = null, when = null, tags = [], media = [], parent = null, publishAfter = 0 } = verdict.post
-    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof, nullifier: verdict.nullifier || null, witness: receipt }
+    const { what, where = null, region = null, when = null, tags = [], media = [], parent = null } = verdict.post
+    const entry = { what, where, region, when, tags, media, parent, groupId: verdict.groupId || null, proof: verdict.proof, nullifier: verdict.nullifier || null }
 
-    // The author asked for a delay so the posting time doesn't point to
-    // them. The seeder holds it; the phone can wipe its copy right away.
-    if (publishAfter > Date.now()) {
-      const pending = { ...entry, publishAt: Math.min(publishAfter, Date.now() + 24 * 60 * 60_000) }
+    // Held in the private pending core until due, so the phone can wipe its
+    // copy right away and nothing public moves at the time of the upload.
+    const publishAt = this._publishAt(delay)
+    if (publishAt > Date.now()) {
+      const pending = { ...entry, publishAt }
       await this.pending.put(id, pending)
       this._schedule(id, pending)
       return { stored: true, reason: null }
     }
 
-    await this._serve(key)
-    await this.board.add(key, entry)
+    await this._list(key, entry, Date.now())
     return { stored: true, reason: null }
+  }
+
+  // The uploader's delay (a day at most), our own jitter, rounded up to a tick
+  _publishAt(delay) {
+    let at = Date.now() + Math.min(Number(delay) || 0, DAY) + Math.random() * this.jitter
+    if (this.tick) at = Math.ceil(at / this.tick) * this.tick
+    return at
+  }
+
+  // Receipt, board entry and announce happen together, and only here. The
+  // receipt log is public too: appending to it on upload would give the
+  // upload time away no matter how long the board entry waited.
+  async _list(key, entry, at) {
+    const drive = await this._serve(key)
+    const receipt = await witness(this.witness, drive, at)
+    await this.board.add(key, { ...entry, witness: receipt, storedAt: at })
   }
 
   async _check(drive) {
