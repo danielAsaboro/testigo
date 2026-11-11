@@ -24,6 +24,7 @@ import { RECEIPT, witness } from './witness.js'
 import { POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
 const DAY = 24 * 60 * 60_000
+const MAX_COVER = 2 * 1024 * 1024
 
 export class Seeder extends EventEmitter {
   // roots: group roots this seeder accepts posts from, as published by the
@@ -40,7 +41,9 @@ export class Seeder extends EventEmitter {
   //   moment of the upload, whatever the entry says. 0 lists at once (tests).
   // jitter: ms. A random extra hold of up to this much on every post, chosen
   //   here so it holds even for an uploader that asked for no delay.
-  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false, maxUploads = 8, tick = 0, jitter = 0 } = {}) {
+  // onion: this seeder's onion address as 'host:port', published on the board
+  //   so phones that only use Tor know where to read and send
+  constructor(dir, { roots = [], limit = 3, swarm = null, fetchTimeout = 5 * 60_000, acceptUnproven = false, maxUploads = 8, tick = 0, jitter = 0, onion = null } = {}) {
     super()
     this.store = new Corestore(dir)
     this.roots = new Set([...roots].map(String))
@@ -48,6 +51,7 @@ export class Seeder extends EventEmitter {
     this.swarm = swarm
     this.fetchTimeout = fetchTimeout
     this.tick = tick
+    this.onion = onion
     this.jitter = jitter
     this.nullifiers = new NullifierSet()
     this.drives = new Map()
@@ -84,6 +88,7 @@ export class Seeder extends EventEmitter {
       await this._listenForUploads()
     }
     await this.board.bee.put('meta/witness', b4a.toString(this.witness.key, 'hex'))
+    if (this.onion) await this.board.bee.put('meta/onion', this.onion)
 
     // After a restart, serve everything already on the board again, and
     // put back the timers for posts that aren't due yet
@@ -169,16 +174,37 @@ export class Seeder extends EventEmitter {
     socket.on('error', () => stream.destroy())
     stream.on('error', () => socket.destroy())
     this._attach(stream)
+    // The same stream serves the board and stored posts and takes joins, so a
+    // phone can do everything over the onion and never touch Hyperswarm
+    this.emit('peer', stream)
   }
 
   _attach(stream) {
     const channel = openChannel(stream, {
       // Don't return the promise. Protomux corks the stream until a batch's
       // handlers settle, and _accept needs the stream to fetch the post.
-      onoffer: ({ key, delay }) => {
-        this._onoffer(channel, key, delay)
+      onoffer: ({ key, delay, cover }) => {
+        if (cover) this._swallow(channel, key)
+        else this._onoffer(channel, key, delay)
       }
     })
+  }
+
+  // A decoy. Download it, so the wire carries what an upload carries, and
+  // keep nothing. Capped, so decoys can't be used to fill the disk.
+  async _swallow(channel, key) {
+    const drive = new Hyperdrive(this.store.session(), key)
+    try {
+      await drive.ready()
+      await drive.update({ wait: true })
+      const blobs = await drive.getBlobs()
+      await blobs.core.update({ wait: true })
+      if (blobs.core.byteLength <= MAX_COVER) await drive.download('/').done()
+    } catch {
+    } finally {
+      await drive.purge().catch(() => {})
+    }
+    channel.result.send({ stored: false, reason: 'cover' })
   }
 
   async _onoffer(channel, key, delay) {

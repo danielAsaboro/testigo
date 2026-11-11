@@ -13,6 +13,17 @@
 // Making a proof needs WebAssembly, which iOS turns off for the worklet, so
 // the caller passes `prove`. On the iPad it asks a hidden WebView.
 //
+// Two ways onto the network, chosen once, when the phone is made:
+//
+// - tor: { socksPort, socksHost }. Everything goes through that SOCKS port to
+//   the seeder's onion address: reading the board, joining, opening posts and
+//   sending reports. No Hyperswarm or HyperDHT node is ever created, so there
+//   is nothing that could announce or look anything up from this phone's own
+//   address. This is the only mode a person at risk should use.
+// - no tor: reading uses Hyperswarm, which shows peers and the DHT this
+//   phone's address and the boards it follows. Sending a report is then
+//   refused unless `allowDirect` is set, which is for development.
+//
 // Saved in dir/state.json: the member's secret and the followed boards. A
 // duress PIN deletes dir.
 
@@ -31,25 +42,41 @@ import { NullifierSet } from '@testigo/authorship/nullifiers'
 import { Board } from './board.js'
 import { readGroup, toList, validRoot } from './members.js'
 import { RECEIPT, checkReceipt } from './witness.js'
-import { decodeInvite, openJoinChannel } from './join.js'
+import { decodeInvite, openJoinChannel, parseOnion } from './join.js'
+import { connectViaSocks } from './tor.js'
+import { uploadPost } from './uploader.js'
 import { openChannel } from './protocol.js'
 import { Post, POST_FILE, AUTHORSHIP_FILE } from './post.js'
 
 export class Phone extends EventEmitter {
-  constructor(dir, { bootstrap, prove } = {}) {
+  // minGroup: publish() refuses below this many members unless the draft
+  //   says allowSmallGroup. A proof hides you among the group and no further.
+  constructor(dir, { bootstrap, prove, tor = null, allowDirect = false, minGroup = 5 } = {}) {
     super()
     this.dir = dir
     this.prove = prove
+    this.tor = tor
+    this.allowDirect = allowDirect
+    this.minGroup = minGroup
     this.store = new Corestore(dir + '/store')
-    this.swarm = new Hyperswarm({ bootstrap })
+    this.swarm = tor ? null : new Hyperswarm({ bootstrap })
+    this.link = null // tor: the one stream to the seeder that reading goes over
+    this._linking = null
     this.bootstrap = bootstrap
     this.boards = new Map()
     this.seeding = new Map()
     this.nullifiers = new NullifierSet()
-    this.state = { member: null, boards: [], slots: { date: null, used: 0 } }
-    this.swarm.on('connection', (conn) => this._onconnection(conn))
-    this.swarm.on('update', () => this.emit('peers', this.swarm.connections.size))
+    this.state = { member: null, boards: [], onion: null, slots: { date: null, used: 0 } }
+    if (this.swarm) {
+      this.swarm.on('connection', (conn) => this._onconnection(conn))
+      this.swarm.on('update', () => this.emit('peers', this.swarm.connections.size))
+    }
     this._joins = new Set()
+    this._cover = null
+  }
+
+  get peers() {
+    return this.swarm ? this.swarm.connections.size : this.link ? 1 : 0
   }
 
   async ready() {
@@ -78,16 +105,51 @@ export class Phone extends EventEmitter {
     for (const join of this._joins) join(stream)
   }
 
+  // tor: opens the reading stream to the seeder if it isn't up. One circuit,
+  // kept apart from every upload's (see `isolate` in tor.js).
+  _link() {
+    if (this.link) return Promise.resolve(this.link)
+    if (this._linking) return this._linking
+    const onion = parseOnion(this.state.onion)
+    if (!onion) return Promise.reject(new Error('This group’s seeder has no onion address'))
+    this._linking = (async () => {
+      const socket = await connectViaSocks(onion.host, onion.port, { ...this.tor, isolate: 'read' })
+      const stream = this.store.replicate(true)
+      socket.pipe(stream).pipe(socket)
+      const drop = () => {
+        socket.destroy()
+        stream.destroy()
+        if (this.link !== stream) return
+        this.link = null
+        this.emit('peers', 0)
+      }
+      for (const s of [socket, stream]) s.on('error', drop).on('close', drop)
+      this.link = stream
+      for (const join of this._joins) join(stream)
+      this.emit('peers', 1)
+      return stream
+    })().finally(() => {
+      this._linking = null
+    })
+    return this._linking
+  }
+
+  // Resolves once peers for a core have been looked for, however that is done
+  _find(discoveryKey, done, { server = false } = {}) {
+    if (!this.swarm) return void this._link().then(done, done)
+    const discovery = this.swarm.join(discoveryKey, { server, client: true })
+    this.swarm.flush().then(done, done)
+    return discovery
+  }
+
   // Follows a board and keeps its posts fresh
   async follow(hex) {
     if (this.boards.has(hex)) return this.boards.get(hex)
     const board = new Board(this.store.get({ key: b4a.from(hex, 'hex') }))
     await board.ready()
     this.boards.set(hex, board)
-    board.discovery = this.swarm.join(board.discoveryKey, { server: false, client: true })
     // update({ wait: true }) waits until the first lookup for peers is done
-    const done = board.bee.core.findingPeers()
-    this.swarm.flush().then(done, done)
+    board.discovery = this._find(board.discoveryKey, board.bee.core.findingPeers())
     board.bee.core.on('append', () => this.emit('feed'))
     if (!this.state.boards.includes(hex)) {
       this.state.boards.push(hex)
@@ -102,11 +164,16 @@ export class Phone extends EventEmitter {
     const member = this.state.member ? Identity.import(this.state.member) : new Identity(crypto.randomBytes(32))
     const commitment = String(member.commitment)
     const hex = b4a.toString(invite.boardKey, 'hex')
+    if (invite.onion) {
+      this.state.onion = invite.onion.host + ':' + invite.onion.port
+      this._save()
+    }
+    if (this.tor && !this.state.onion) throw new Error('This invite has no onion address, and this phone only connects over Tor')
     const board = await this.follow(hex)
     // The editors' node may have restarted since this phone last saw it, and
     // Hyperswarm only looks a topic up again every few minutes: keep looking
     // until they answer
-    const look = () => board.discovery.refresh({ client: true, server: false }).catch(() => {})
+    const look = () => (this.swarm ? board.discovery.refresh({ client: true, server: false }) : this._link()).catch(() => {})
     look()
     const looking = setInterval(look, 3000)
 
@@ -123,7 +190,8 @@ export class Phone extends EventEmitter {
         if (channel) channel.request.send({ token: invite.token, commitment })
       }
       this._joins.add(attach)
-      for (const conn of this.swarm.connections) attach(this.store.replicate(conn))
+      if (this.swarm) for (const conn of this.swarm.connections) attach(this.store.replicate(conn))
+      else if (this.link) attach(this.link)
     })
     if (!res.ok) throw new Error(res.reason)
 
@@ -165,6 +233,7 @@ export class Phone extends EventEmitter {
 
   // Looks every followed board up again, for pull to refresh
   async refresh() {
+    if (!this.swarm) return void (await this._link().catch(() => {}))
     await Promise.all([...this.boards.values()].map((b) => b.discovery.refresh({ client: true, server: false }).catch(() => {})))
     await this.swarm.flush()
   }
@@ -181,9 +250,7 @@ export class Phone extends EventEmitter {
   async _drive(hex, { server = false } = {}) {
     const drive = new Hyperdrive(this.store.session(), b4a.from(hex, 'hex'))
     await drive.ready()
-    this.swarm.join(drive.discoveryKey, { server, client: true })
-    const done = drive.findingPeers()
-    this.swarm.flush().then(done, done)
+    this._find(drive.discoveryKey, drive.findingPeers(), { server })
     await drive.update({ wait: true })
     return drive
   }
@@ -282,16 +349,17 @@ export class Phone extends EventEmitter {
   async seed(hex, on = true) {
     if (on && !this.seeding.has(hex)) {
       // Announce right away and fetch the rest in the background, so the
-      // switch answers at once even on a slow link
+      // switch answers at once even on a slow link. Over Tor the copy is
+      // kept but not announced: serving it would need this phone's address.
       const drive = new Hyperdrive(this.store.session(), b4a.from(hex, 'hex'))
       await drive.ready()
-      this.swarm.join(drive.discoveryKey, { server: true, client: true })
+      this._find(drive.discoveryKey, drive.findingPeers(), { server: true })
       this.seeding.set(hex, drive)
       drive.download('/').done().catch(() => {})
     } else if (!on && this.seeding.has(hex)) {
       const drive = this.seeding.get(hex)
       this.seeding.delete(hex)
-      await this.swarm.leave(drive.discoveryKey)
+      if (this.swarm) await this.swarm.leave(drive.discoveryKey)
       await drive.close()
     }
     return this.seeding.has(hex)
@@ -303,6 +371,11 @@ export class Phone extends EventEmitter {
     if (!this.state.member) throw new Error('Join a group first')
     const group = await this.group()
     if (!group || !group.member) throw new Error('The editors haven’t added you yet')
+    if (group.count < this.minGroup && !draft.allowSmallGroup) {
+      const err = new Error(`Only ${group.count} ${group.count === 1 ? 'person is' : 'people are'} in this group. A report from so few is easy to trace back.`)
+      err.code = 'SMALL_GROUP'
+      throw err
+    }
 
     const date = today()
     if (this.state.slots.date !== date) this.state.slots = { date, used: 0 }
@@ -314,7 +387,8 @@ export class Phone extends EventEmitter {
     try {
       onstage('clean')
       for (const m of draft.media) await post.addMediaBuffer(m.name, m.data, { type: m.type })
-      const { key, contentHash } = await post.seal(draft)
+      const { allowSmallGroup, delay, ...fields } = draft
+      const { key, contentHash } = await post.seal(fields)
 
       onstage('prove')
       const proof = await this.prove({
@@ -338,13 +412,26 @@ export class Phone extends EventEmitter {
     }
   }
 
-  // Uploads straight to the seeder's HyperDHT key (meta/upload on its
-  // board) from a one-off DHT node and a fresh keypair, so the upload shares
-  // nothing with this phone's reader identity: no topic is announced or
-  // looked up, and the connection is Noise-encrypted and holepunched. Still
-  // not anonymous: the seeder sees this IP. Real reports go over Tor
-  // (uploader.js); iOS has no Tor client yet.
-  async _offer(post, board, { timeout, onstage, delay = 0 }) {
+  // Over Tor: a fresh circuit to the seeder's onion for this one upload.
+  //
+  // Without Tor, and only with allowDirect: straight to the seeder's HyperDHT
+  // key (meta/upload on its board) from a one-off DHT node and a fresh
+  // keypair. No topic is announced or looked up and the connection is
+  // Noise-encrypted, but the seeder and the DHT see this phone's address.
+  async _offer(post, board, { timeout, onstage, delay = 0, cover = false }) {
+    if (this.tor) {
+      const onion = parseOnion(this.state.onion)
+      if (!onion) throw new Error('This group’s seeder has no onion address')
+      const isolate = b4a.toString(crypto.randomBytes(16), 'hex')
+      const connect = async () => {
+        const socket = await connectViaSocks(onion.host, onion.port, { ...this.tor, isolate })
+        onstage('upload')
+        return socket
+      }
+      return uploadPost(post, { connect, delay, cover, timeout })
+    }
+    if (!this.allowDirect) throw new Error('Reports are only sent over Tor, and Tor isn’t running on this phone')
+
     const meta = await board.bee.get('meta/upload', { wait: true, timeout })
     if (!meta) throw new Error('This group’s seeder takes no uploads')
     const dht = new DHT({ bootstrap: this.bootstrap })
@@ -364,11 +451,47 @@ export class Phone extends EventEmitter {
             resolve(r)
           }
         })
-        channel.offer.send({ key: post.key, delay })
+        channel.offer.send({ key: post.key, delay, cover })
       })
     } finally {
       await dht.destroy()
     }
+  }
+
+  // Sends one decoy now (Post.cover). To anyone watching the line it is a
+  // report being sent.
+  async cover({ timeout = 120_000 } = {}) {
+    const board = [...this.boards.values()][0]
+    if (!board || (!this.tor && !this.allowDirect)) return false
+    const post = await Post.cover(this.dir + '/outbox-' + b4a.toString(crypto.randomBytes(8), 'hex'))
+    try {
+      await this._offer(post, board, { timeout, onstage: () => {}, cover: true })
+      return true
+    } catch {
+      return false
+    } finally {
+      await post.wipe()
+    }
+  }
+
+  // Keeps sending decoys at random times, `mean` ms apart on average and
+  // memoryless, so the next one is as likely in any minute as in any other.
+  // With every member doing this, an upload seen leaving a phone no longer
+  // means a report was filed.
+  startCover({ mean = 6 * 60 * 60_000 } = {}) {
+    this.stopCover()
+    const next = () => {
+      this._cover = setTimeout(async () => {
+        if (this.joined) await this.cover()
+        if (this._cover) next()
+      }, -Math.log(1 - Math.random()) * mean)
+    }
+    next()
+  }
+
+  stopCover() {
+    if (this._cover) clearTimeout(this._cover)
+    this._cover = null
   }
 
   // PINs are kept as salted hashes in state.json. The duress PIN erases dir.
@@ -406,8 +529,10 @@ export class Phone extends EventEmitter {
 
   async close() {
     for (const drive of this.seeding.values()) await drive.close()
+    this.stopCover()
     for (const board of this.boards.values()) await board.close()
-    await this.swarm.destroy()
+    if (this.link) this.link.destroy()
+    if (this.swarm) await this.swarm.destroy()
     await this.store.close()
   }
 }

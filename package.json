@@ -33,6 +33,7 @@
     "bare-encoding": "^1.0.3",
     "bare-events": "^2.9.2",
     "bare-fs": "^4.8.4",
+    "bare-net": "^2.0.0",
     "bare-os": "^3.9.4",
     "bare-path": "^3.1.2",
     "brittle": "^4.5.0"
@@ -48,6 +49,10 @@
     "#fs": {
       "bare": "bare-fs",
       "default": "fs"
+    },
+    "#net": {
+      "bare": "bare-net",
+      "default": "net"
     },
     "#fs/promises": {
       "bare": "bare-fs/promises",

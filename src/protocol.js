@@ -8,6 +8,10 @@
 // reader subtract it and get the upload time back. The seeder fetches the post, checks its
 // proof, downloads every block and only then answers. The uploader can wipe
 // its copy once the answer is "stored".
+//
+// An offer marked `cover` is a decoy: a drive of random bytes the seeder
+// downloads and throws away. On the wire it is an upload like any other, so
+// seeing a phone send one says nothing about whether it posted.
 
 import Protomux from 'protomux'
 import c from 'compact-encoding'
@@ -18,13 +22,15 @@ const offer = {
   preencode(state, m) {
     c.fixed32.preencode(state, m.key)
     c.uint.preencode(state, m.delay || 0)
+    c.bool.preencode(state, !!m.cover)
   },
   encode(state, m) {
     c.fixed32.encode(state, m.key)
     c.uint.encode(state, m.delay || 0)
+    c.bool.encode(state, !!m.cover)
   },
   decode(state) {
-    return { key: c.fixed32.decode(state), delay: c.uint.decode(state) }
+    return { key: c.fixed32.decode(state), delay: c.uint.decode(state), cover: c.bool.decode(state) }
   }
 }
 

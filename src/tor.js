@@ -5,9 +5,14 @@
 // it inside the network. Never resolve an .onion, or a seeder's clearnet name,
 // on the device: a DNS query from the uploader's own resolver is a leak.
 //
-// RFC 1928 covers the protocol. We only need "no auth" and CONNECT.
+// `isolate` is any string. Tor puts streams that log in to the SOCKS port with
+// different credentials on different circuits (IsolateSOCKSAuth, on by
+// default), so the seeder can't tell that an upload and this phone's reading
+// came from the same place. Use a fresh random value for every upload.
+//
+// RFC 1928 covers the protocol and RFC 1929 the login. We only need CONNECT.
 
-import net from 'node:net'
+import net from '#net'
 import b4a from 'b4a'
 
 const REPLIES = {
@@ -21,7 +26,7 @@ const REPLIES = {
   8: 'address type not supported'
 }
 
-export function connectViaSocks(host, port, { socksHost = '127.0.0.1', socksPort = 9050, timeout = 120_000 } = {}) {
+export function connectViaSocks(host, port, { socksHost = '127.0.0.1', socksPort = 9050, timeout = 120_000, isolate = null } = {}) {
   if (net.isIP(socksHost) === 0) throw new Error('Give the SOCKS proxy as an IP address so nothing is looked up locally')
   if (b4a.byteLength(host) > 255) throw new Error('Hostname too long for SOCKS5')
 
@@ -35,7 +40,8 @@ export function connectViaSocks(host, port, { socksHost = '127.0.0.1', socksPort
     socket.on('close', () => fail(new Error('SOCKS proxy closed the connection')))
 
     socket.once('connect', () => {
-      socket.write(b4a.from([0x05, 0x01, 0x00])) // v5, one method, no auth
+      // v5, then the methods we take: no auth, and a login when isolating
+      socket.write(b4a.from(isolate ? [0x05, 0x02, 0x00, 0x02] : [0x05, 0x01, 0x00]))
     })
 
     socket.on('data', ondata)
@@ -45,20 +51,23 @@ export function connectViaSocks(host, port, { socksHost = '127.0.0.1', socksPort
 
       if (stage === 'greeting') {
         if (buffered.byteLength < 2) return
-        if (buffered[0] !== 0x05 || buffered[1] !== 0x00) return fail(new Error('SOCKS proxy wants authentication'))
+        const method = buffered[1]
+        if (buffered[0] !== 0x05 || (method !== 0x00 && !(isolate && method === 0x02))) return fail(new Error('SOCKS proxy wants authentication'))
         buffered = buffered.subarray(2)
-        stage = 'connect'
+        if (method === 0x02) {
+          stage = 'login'
+          const user = b4a.from(String(isolate)).subarray(0, 255)
+          socket.write(b4a.concat([b4a.from([0x01, user.byteLength]), user, b4a.from([0x01, 0x30])]))
+        } else {
+          request()
+        }
+      }
 
-        const name = b4a.from(host)
-        const req = b4a.alloc(7 + name.byteLength)
-        req[0] = 0x05 // version
-        req[1] = 0x01 // CONNECT
-        req[2] = 0x00
-        req[3] = 0x03 // domain name
-        req[4] = name.byteLength
-        name.copy(req, 5)
-        req.writeUInt16BE(port, 5 + name.byteLength)
-        socket.write(req)
+      if (stage === 'login') {
+        if (buffered.byteLength < 2) return
+        if (buffered[1] !== 0x00) return fail(new Error('SOCKS proxy refused the login'))
+        buffered = buffered.subarray(2)
+        request()
       }
 
       if (stage === 'connect') {
@@ -75,6 +84,13 @@ export function connectViaSocks(host, port, { socksHost = '127.0.0.1', socksPort
         if (rest.byteLength) socket.unshift(rest)
         resolve(socket)
       }
+    }
+
+    function request() {
+      stage = 'connect'
+      const name = b4a.from(host)
+      const head = b4a.from([0x05, 0x01, 0x00, 0x03, name.byteLength]) // v5, CONNECT, domain name
+      socket.write(b4a.concat([head, name, b4a.from([port >> 8, port & 0xff])]))
     }
 
     function fail(err) {

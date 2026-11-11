@@ -49,7 +49,7 @@ export type Opened = {
   seeding: boolean
 }
 
-export type PeerState = { joined: boolean; group: GroupInfo | null; peers: number; boards: string[]; slotsLeft: number; hasPins: boolean }
+export type PeerState = { joined: boolean; group: GroupInfo | null; peers: number; tor?: boolean; boards: string[]; slotsLeft: number; hasPins: boolean }
 
 type Peer = {
   ready: boolean

@@ -5,6 +5,10 @@
 //
 //   node bin/node.js                 start, print the board key and an invite
 //   node bin/node.js --demo          also publish a few demo posts from a demo member
+//   node bin/node.js --dev           list reports at once, not in held batches
+//   node bin/node.js --onion host.onion:80   this node's onion address (or TESTIGO_ONION).
+//                                    Point the onion service at --upload-port (default 7357).
+//                                    Phones that only use Tor read, join and send through it.
 //   kill -USR2 <pid>                 print one more invite (the node keeps running)
 //
 // State lives in .testigo/node (gitignored). Delete it for a fresh group.
@@ -37,11 +41,18 @@ const swarm = new Hyperswarm()
 // ten, so the time a post appears says little about when it was sent. --dev
 // lists at once, for working on the app.
 const dev = process.argv.includes('--dev')
-const seeder = new Seeder(join(ROOT, 'seeder'), { swarm, tick: dev ? 0 : 5 * 60_000, jitter: dev ? 0 : 10 * 60_000 })
-const editor = new Editor(seeder.board, GROUP)
+const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null)
+const onion = arg('--onion') || process.env.TESTIGO_ONION || null
+const seeder = new Seeder(join(ROOT, 'seeder'), { swarm, tick: dev ? 0 : 5 * 60_000, jitter: dev ? 0 : 10 * 60_000, onion })
+const editor = new Editor(seeder.board, { ...GROUP, onion })
 
 await seeder.ready()
 await editor.ready()
+if (onion) {
+  // Localhost only: Tor's HiddenServicePort forwards the onion here
+  const { port } = await seeder.listen(Number(arg('--upload-port')) || 7357)
+  console.log('Onion  ', onion, '-> 127.0.0.1:' + port)
+}
 editor.onchange = () => {
   console.log('Group now has', editor.count, 'members')
 }

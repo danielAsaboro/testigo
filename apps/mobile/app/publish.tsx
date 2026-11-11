@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Alert, ScrollView, StyleSheet, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
@@ -54,17 +54,25 @@ export default function Publish() {
   const done = stage >= STAGES.length
   const started = useRef(false)
 
-  const send = async (d: Draft) => {
+  const send = async (d: Draft, allowSmallGroup = false) => {
     setFailed(false)
     setStage(0)
     try {
       const media = await readMedia(d)
-      await peer.call('publish', { draft: { what: d.what, where: d.where, region: getState().region, when: d.when, tags: [], parent: d.parent, delay: d.delay, media } })
+      await peer.call('publish', { draft: { what: d.what, where: d.where, region: getState().region, when: d.when, tags: [], parent: d.parent, delay: d.delay, allowSmallGroup, media } })
       setStage(STAGES.length)
       peer.refresh()
     } catch (err: any) {
       setReason(err.message)
       setFailed(true)
+      // A proof hides the author among the group's members and no further.
+      // With very few of them, say so and let the author decide.
+      if (!allowSmallGroup && /^Only \d+ (person is|people are) in this group/.test(err.message)) {
+        Alert.alert('This group is very small', err.message + ' Wait until more people have joined, or send it knowing that.', [
+          { text: 'Don’t send', style: 'cancel' },
+          { text: 'Send anyway', style: 'destructive', onPress: () => send(d, true) }
+        ])
+      }
     }
   }
 

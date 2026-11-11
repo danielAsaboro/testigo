@@ -12,8 +12,9 @@ import { openChannel } from './protocol.js'
 import { AUTHORSHIP_FILE } from './post.js'
 
 // delay: ms the seeder should hold the post before listing it
-export async function uploadPost(post, { connect, delay = 0, timeout = 10 * 60_000 } = {}) {
-  if (!(await post.drive.exists(AUTHORSHIP_FILE))) throw new Error('Sign the post before uploading it')
+// cover: send a decoy (Post.cover); the seeder answers { stored: false, reason: 'cover' }
+export async function uploadPost(post, { connect, delay = 0, cover = false, timeout = 10 * 60_000 } = {}) {
+  if (!cover && !(await post.drive.exists(AUTHORSHIP_FILE))) throw new Error('Sign the post before uploading it')
 
   const socket = await connect()
 
@@ -42,7 +43,7 @@ export async function uploadPost(post, { connect, delay = 0, timeout = 10 * 60_0
         }
       })
 
-      channel.offer.send({ key: post.key, delay })
+      channel.offer.send({ key: post.key, delay, cover })
     })
   } finally {
     stream.destroy()

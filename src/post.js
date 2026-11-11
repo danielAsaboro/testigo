@@ -22,6 +22,9 @@ import b4a from 'b4a'
 export const POST_FILE = '/post.json'
 export const AUTHORSHIP_FILE = '/authorship.json'
 export const PAD_FILE = '/pad'
+// What a text report with a photo or two weighs. Decoys stay small: they
+// cost the sender data.
+export const COVER_SIZES = [64, 96, 128, 192, 256, 384, 512, 768, 1024].map((kb) => kb * 1024)
 
 export class Post {
   constructor(dir, store, drive) {
@@ -37,6 +40,13 @@ export class Post {
     const drive = new Hyperdrive(store)
     await drive.ready()
     return new Post(dir, store, drive)
+  }
+
+  // A decoy: nothing but padding, of a size real posts also have
+  static async cover(dir, size = COVER_SIZES[Math.floor(Math.random() * COVER_SIZES.length)]) {
+    const post = await Post.create(dir)
+    await post._fill(size)
+    return post
   }
 
   get key() {
@@ -97,8 +107,11 @@ export class Post {
   // watching the uploader's line sees how much was sent; with padding that
   // number is shared by every post in the bucket instead of matching one
   // post's public media sizes.
-  async _pad(size) {
-    let left = bucket(size) - size
+  _pad(size) {
+    return this._fill(bucket(size) - size)
+  }
+
+  async _fill(left) {
     if (left <= 0) return
     const ws = this.drive.createWriteStream(PAD_FILE)
     while (left > 0) {

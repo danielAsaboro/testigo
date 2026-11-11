@@ -15,10 +15,18 @@ const { IPC } = BareKit
 const root = decodeURIComponent(Bare.argv[0].replace(/^file:\/\//, '')).replace(/\/$/, '') + '/testigo'
 const proofs = new Map()
 let nextProof = 0
+// The app passes its settings as a second argument, as JSON:
+//   tor: { socksPort, socksHost }  the Tor client the app runs. With it,
+//        nothing leaves this phone except through Tor.
+//   minGroup: members a group needs before a report goes out unasked
+// Until the app ships a Tor client there is no `tor`, and reports go straight
+// to the seeder (allowDirect), which shows the seeder this phone's address.
+const config = Bare.argv[1] ? JSON.parse(Bare.argv[1]) : {}
 let phone = start()
 
 function start() {
-  const p = new Phone(root, { prove: proveInApp })
+  const p = new Phone(root, { prove: proveInApp, tor: config.tor || null, allowDirect: !config.tor, minGroup: config.minGroup ?? 5 })
+  p.startCover()
   // Hyperswarm emits 'update' often; tell the app only when something changed,
   // and coalesce board appends into one 'feed' event per tick
   let lastPeers = -1
@@ -44,7 +52,7 @@ const commands = {
     const g = await phone.group()
     // The member buffer stays in the worklet: the screens need the count
     const group = g && { ...g, flat: undefined }
-    return { joined: phone.joined, group, peers: phone.swarm.connections.size, boards: phone.state.boards, slotsLeft: await phone.slotsLeft(), hasPins: phone.hasPins }
+    return { joined: phone.joined, group, peers: phone.peers, tor: !!phone.tor, boards: phone.state.boards, slotsLeft: await phone.slotsLeft(), hasPins: phone.hasPins }
   },
   join: async ({ code }) => {
     const g = await phone.join(code)

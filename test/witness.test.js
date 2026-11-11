@@ -41,7 +41,7 @@ test('the HyperDHT firewall turns uploads away while the seeder is busy', async 
     await seeder.close()
   })
 
-  const phone = new Phone(await t.tmp(), { bootstrap: testnet.bootstrap, prove: async () => ({}) })
+  const phone = new Phone(await t.tmp(), { bootstrap: testnet.bootstrap, prove: async () => ({}), allowDirect: true, minGroup: 0 })
   t.teardown(() => phone.close())
   await phone.join(editor.invite())
 

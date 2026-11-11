@@ -37,16 +37,28 @@ const answer = {
   }
 }
 
-// tg-<board key><token>, hex. Short enough for a QR code.
-export function encodeInvite(boardKey, token) {
-  return 'tg-' + b4a.toString(b4a.concat([boardKey, token]), 'hex')
+// tg-<board key><token>, hex, then ~<onion host>:<port> when the group's
+// seeder has an onion address. Short enough for a QR code. The onion has to
+// travel in the invite: a phone that only ever talks over Tor has no other
+// way to find the seeder the first time.
+export function encodeInvite(boardKey, token, onion = null) {
+  return 'tg-' + b4a.toString(b4a.concat([boardKey, token]), 'hex') + (onion ? '~' + onion : '')
 }
 
 export function decodeInvite(code) {
-  const hex = String(code).trim().replace(/^tg-/, '')
-  if (!/^[0-9a-f]{96}$/i.test(hex)) return null
-  const buf = b4a.from(hex, 'hex')
-  return { boardKey: buf.subarray(0, 32), token: buf.subarray(32) }
+  const m = /^(?:tg-)?([0-9a-f]{96})(?:~(.+))?$/i.exec(String(code).trim())
+  if (!m) return null
+  const onion = m[2] ? parseOnion(m[2]) : null
+  if (m[2] && !onion) return null
+  const buf = b4a.from(m[1], 'hex')
+  return { boardKey: buf.subarray(0, 32), token: buf.subarray(32), onion }
+}
+
+// 'host:port' to { host, port }, or null
+export function parseOnion(text) {
+  const m = /^([a-z0-9.-]{1,253}):(\d{1,5})$/i.exec(String(text || ''))
+  if (!m || Number(m[2]) > 65535) return null
+  return { host: m[1].toLowerCase(), port: Number(m[2]) }
 }
 
 // Both sides open the channel on every connection; only the side holding an

@@ -31,7 +31,7 @@ test('join with an invite, publish with a proof, a second phone reads, verifies 
   const testnet = await createTestnet(3, t.teardown)
   const { seeder, editor } = await node(t, testnet)
 
-  const alice = new Phone(await t.tmp(), { bootstrap: testnet.bootstrap, prove })
+  const alice = new Phone(await t.tmp(), { bootstrap: testnet.bootstrap, prove, allowDirect: true, minGroup: 0 })
   t.teardown(() => alice.close())
   await alice.ready()
 
@@ -67,7 +67,7 @@ test('join with an invite, publish with a proof, a second phone reads, verifies 
 test('a delayed report is stored now and listed on the board only when due', async (t) => {
   const testnet = await createTestnet(3, t.teardown)
   const { seeder, editor } = await node(t, testnet)
-  const phone = new Phone(await t.tmp(), { bootstrap: testnet.bootstrap, prove })
+  const phone = new Phone(await t.tmp(), { bootstrap: testnet.bootstrap, prove, allowDirect: true, minGroup: 0 })
   t.teardown(() => phone.close())
   await phone.join(editor.invite())
 

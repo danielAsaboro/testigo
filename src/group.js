@@ -25,8 +25,10 @@ const INVITE_TTL = 7 * 24 * 60 * 60_000
 
 export class Editor {
   // board: the Board this editor writes the group to (the seeder's own)
-  constructor(board, { id, name, dailyLimit = 3, editors = 1 } = {}) {
+  // onion: the seeder's onion address as 'host:port', put into every invite
+  constructor(board, { id, name, dailyLimit = 3, editors = 1, onion = null } = {}) {
     this.board = board
+    this.onion = onion
     this.id = id
     this.name = name
     this.dailyLimit = dailyLimit
@@ -86,7 +88,7 @@ export class Editor {
   invite({ ttl = INVITE_TTL } = {}) {
     const token = crypto.randomBytes(16)
     this.invites.set(b4a.toString(token, 'hex'), Date.now() + ttl)
-    return encodeInvite(this.board.key, token)
+    return encodeInvite(this.board.key, token, this.onion)
   }
 
   // Wire this to every connection on the board's topic
