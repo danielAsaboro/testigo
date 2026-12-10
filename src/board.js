@@ -35,8 +35,12 @@ export class Board {
     const id = b4a.toString(postKey, 'hex')
     const storedAt = entry.storedAt || Date.now()
     const sortKey = 'post/' + String(MAX - storedAt).padStart(13, '0') + '/' + id
-    await this.bee.put('by-key/' + id, sortKey)
-    await this.bee.put(sortKey, { ...entry, key: id, storedAt })
+    // One batch, so the post and its lookup land in one append: a reader
+    // never sees one without the other, even if the seeder dies between them.
+    const batch = this.bee.batch()
+    await batch.put('by-key/' + id, sortKey)
+    await batch.put(sortKey, { ...entry, key: id, storedAt })
+    await batch.flush()
   }
 
   async has(postKey) {
