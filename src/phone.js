@@ -388,13 +388,16 @@ export class Phone extends EventEmitter {
       // kept but not announced: serving it would need this phone's address.
       const drive = new Hyperdrive(this.store.session(), b4a.from(hex, 'hex'))
       await drive.ready()
-      this._find(drive.discoveryKey, drive.findingPeers(), { server: true })
+      // Keep our own discovery session: open() joins the same topic, and
+      // swarm.leave(topic) would switch that off too. Destroying just this
+      // session stops announcing and leaves any other session looking.
+      drive.discovery = this._find(drive.discoveryKey, drive.findingPeers(), { server: true })
       this.seeding.set(hex, drive)
       drive.download('/').done().catch(() => {})
     } else if (!on && this.seeding.has(hex)) {
       const drive = this.seeding.get(hex)
       this.seeding.delete(hex)
-      if (this.swarm) await this.swarm.leave(drive.discoveryKey)
+      if (drive.discovery) await drive.discovery.destroy()
       await drive.close()
     }
     return this.seeding.has(hex)
