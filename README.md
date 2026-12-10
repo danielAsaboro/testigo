@@ -16,6 +16,34 @@ Design: [P2P Capstone Projects](https://claude.ai/artifact/G2F8SPPk991kPvGFUAFBR
   wiped after "stored"           never sees uploader IPs
 ```
 
+## What this demonstrates
+
+**The problem.** During #EndSARS in October 2020, much of what the public saw came from phones, and the people who filmed it became targets. A report should stay online after its author is silenced, and nobody, including the server that stores it, should learn who sent it. Testigo uploads only over Tor, wipes the author's copy once a seeder holds it, and proves with a zero-knowledge proof that a vetted member wrote it without saying which one.
+
+**How it uses the stack.**
+
+- **Hyperdrive** holds each post in its own throwaway Corestore; `wipe()` deletes the only copy of its key.
+- **Hyperbee** is each seeder's public board of the posts it stored. A post and its lookup entry are written in one batch.
+- **Hypercore** carries the seeder's signed receipts, which a reader checks against its own copy.
+- **Protomux** runs the join and upload protocols beside replication on one stream.
+- **HyperDHT's firewall** turns uploads away while a seeder is busy.
+- **Hyperswarm** serves readers. Uploader code cannot reach it: a test walks the whole npm tree to prove that.
+
+**Runs on** macOS and Linux (Node seeders, reader and demo), and on iPhone as an Expo app with the peer in a Bare worklet and Tor running in the app.
+
+**Tests.** 48 tests, 626 asserts, all passing, plus a Docker leak test that fails on any packet not sent to Tor.
+
+```bash
+npm install
+npm run fetch-artifacts
+npm test
+```
+
+**Lessons applied** from my Holepunch video scripts:
+
+- [`b5f0698`](https://github.com/danielAsaboro/testigo/commit/b5f0698aa24c0ffb78f808ee4ab2da20e40264e3) Write a post and its lookup entry in one Hyperbee batch (Hyperbee script, 46:19)
+- [`f04e91c`](https://github.com/danielAsaboro/testigo/commit/f04e91c0e0deda058c214daff9198e48e5820de3) Stop seeding by destroying our own discovery session, not `swarm.leave` (Hyperswarm script, 17:16)
+
 ## Run it
 
 ```bash

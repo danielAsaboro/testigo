@@ -3,3 +3,9 @@ packages/authorship/artifacts/
 leak-test/out/
 .testigo/
 .DS_Store
+/data/
+corestore/
+storage/
+.stores/
+.env
+*.env
