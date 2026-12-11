@@ -2,7 +2,7 @@
 // follows, drives it opens); the demo posts in mock.ts show only with
 // ?demo=1, so every screen can still be looked at offline.
 import { useEffect, useState } from 'react'
-import { BoardEntry, Check, Opened, usePeer } from './peer'
+import { BoardEntry, Check, Opened, usePeer, usePeerState } from './peer'
 import { CheckResult, Post, postById, posts as demoPosts } from './mock'
 
 export const isKey = (id: string) => /^[0-9a-f]{64}$/i.test(id)
@@ -56,54 +56,57 @@ function toPost(entry: BoardEntry, open: Opened | undefined, all: BoardEntry[], 
 }
 
 export function useFeed(demo: boolean) {
-  const peer = usePeer()
+  const { call } = usePeer()
+  const { ready, following, group, feedVersion } = usePeerState((s) => ({
+    ready: s.ready,
+    following: !!s.state && s.state.boards.length > 0,
+    group: s.state?.group?.name || null,
+    feedVersion: s.feedVersion
+  }))
   const [entries, setEntries] = useState<BoardEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const live = !demo && peer.ready && !!peer.state && peer.state.boards.length > 0
+  const live = !demo && ready && following
 
   useEffect(() => {
     if (!live) return
     let cancelled = false
-    peer
-      .call<BoardEntry[]>('feed')
+    call<BoardEntry[]>('feed')
       .then((e) => !cancelled && (setEntries(e), setError(null)))
       .catch((err) => !cancelled && setError(err.message))
     return () => {
       cancelled = true
     }
-  }, [live, peer.feedVersion])
+  }, [live, feedVersion])
 
   // Sample posts only on request (?demo=1); a phone that follows no board
   // shows an empty feed, never someone else's made-up reports
-  if (!live) return { live: false, loading: !demo && !peer.ready, posts: demo ? demoPosts : [], error: null, entries: [] as BoardEntry[] }
-  const group = peer.state?.group?.name || null
+  if (!live) return { live: false, loading: !demo && !ready, posts: demo ? demoPosts : [], error: null, entries: [] as BoardEntry[] }
   const top = (entries || []).filter((e) => !e.parent)
   return { live: true, loading: entries === null, posts: top.map((e) => toPost(e, undefined, entries || [], group)), error, entries: entries || [] }
 }
 
 // One post, opened from its drive (or a demo post by id)
 export function usePost(id: string) {
-  const peer = usePeer()
+  const { call } = usePeer()
+  const { ready, group } = usePeerState((s) => ({ ready: s.ready, group: s.state?.group?.name || null }))
   const [open, setOpen] = useState<Opened | undefined>(undefined)
   const [entries, setEntries] = useState<BoardEntry[]>([])
   const [error, setError] = useState<string | null>(null)
   const real = isKey(id)
 
   useEffect(() => {
-    if (!real || !peer.ready) return
+    if (!real || !ready) return
     let cancelled = false
-    peer.call<BoardEntry[]>('feed').then((e) => !cancelled && setEntries(e)).catch(() => {})
-    peer
-      .call<Opened>('open', { key: id })
+    call<BoardEntry[]>('feed').then((e) => !cancelled && setEntries(e)).catch(() => {})
+    call<Opened>('open', { key: id })
       .then((o) => !cancelled && setOpen(o))
       .catch((err) => !cancelled && setError(err.message))
     return () => {
       cancelled = true
     }
-  }, [id, real, peer.ready])
+  }, [id, real, ready])
 
   if (!real) return { post: postById(id), loading: false, error: null, open: undefined, setOpen }
-  const group = peer.state?.group?.name || null
   const entry =
     entries.find((e) => e.key === id) ||
     (open ? ({ key: id, ...open.post, groupId: null, proof: true, storedAt: Date.now(), media: [] } as unknown as BoardEntry) : null)
@@ -112,18 +115,18 @@ export function usePost(id: string) {
 
 // For feed cards: only the first photo of a real post (src/phone.js thumb)
 export function useThumb(post: Post) {
-  const peer = usePeer()
+  const { call } = usePeer()
+  const ready = usePeerState((s) => s.ready)
   const [uri, setUri] = useState<string | null>(post.media[0] || null)
   useEffect(() => {
-    if (uri || !isKey(post.key) || !peer.ready) return
+    if (uri || !isKey(post.key) || !ready) return
     let cancelled = false
-    peer
-      .call<string | null>('thumb', { key: post.key })
+    call<string | null>('thumb', { key: post.key })
       .then((u) => !cancelled && setUri(u))
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [post.key, peer.ready])
+  }, [post.key, ready])
   return uri
 }

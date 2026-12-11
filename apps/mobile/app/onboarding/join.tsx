@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics'
 import { useColors, radius, space, type } from '../../lib/theme'
 import { group as demoGroup } from '../../lib/mock'
 import { GroupInfo, usePeer } from '../../lib/peer'
-import { setState } from '../../lib/store'
+import { joinGroup } from '../../lib/store'
 import { Button, Card, Icon, T } from '../../lib/ui'
 
 type Phase = 'idle' | 'checking' | 'joined' | 'error'
@@ -37,7 +37,7 @@ export default function Join() {
       const g = await peer.call<GroupInfo>('join', { code: code.trim() })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       setJoined(g)
-      setState({ group: g.name, demo: false })
+      joinGroup(g.name)
       peer.refresh()
       setPhase('joined')
     } catch (err: any) {

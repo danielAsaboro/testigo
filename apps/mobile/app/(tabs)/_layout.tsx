@@ -1,20 +1,18 @@
 import { Redirect, useGlobalSearchParams } from 'expo-router'
 import { NativeTabs } from 'expo-router/unstable-native-tabs'
-import { getState, setState, useStore } from '../../lib/store'
+import { enterDemo, getState, useStore } from '../../lib/store'
 import { View } from 'react-native'
 import { useColors, type } from '../../lib/theme'
 import { T } from '../../lib/ui'
-import { usePeer } from '../../lib/peer'
+import { usePeerState } from '../../lib/peer'
 
 export default function Tabs() {
   const c = useColors()
   // testigo://?demo=1 skips onboarding, for screenshots and design reviews.
   const { demo } = useGlobalSearchParams<{ demo?: string }>()
-  if (demo === '1' && !getState().demo) setState({ onboarded: true, group: 'Frontera Norte', demo: true })
-  const onboarded = useStore((s) => s.onboarded)
-  const unlocked = useStore((s) => s.unlocked)
-  const peer = usePeer()
-  const isDemo = useStore((s) => s.demo)
+  if (demo === '1' && !getState().demo) enterDemo('Frontera Norte')
+  const { onboarded, unlocked, isDemo } = useStore((s) => ({ onboarded: s.onboarded, unlocked: s.unlocked, isDemo: s.demo }))
+  const peer = usePeerState((s) => ({ ready: s.ready, state: s.state, tor: s.tor }))
 
   if (!isDemo) {
     // Wait for the peer to say whether this phone has joined, so a member

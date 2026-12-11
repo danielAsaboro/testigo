@@ -9,7 +9,8 @@
     "postinstall": "npm run bundle && npm run link:ios && npm run prover",
     "ios": "expo run:ios",
     "imports": "node scripts/imports.js",
-    "prover": "node scripts/build-prover.mjs"
+    "prover": "node scripts/build-prover.mjs",
+    "test": "vitest run"
   },
   "license": "Apache-2.0",
   "dependencies": {
@@ -49,15 +50,20 @@
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.23.0",
     "react-native-svg": "15.15.3",
-    "react-native-webview": "13.16.0"
+    "react-native-webview": "13.16.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@types/react": "~19.2.10",
+    "@types/react-dom": "~19.2",
     "babel-preset-expo": "~55.0.8",
     "bare-link": "^4.2.0",
     "bare-node-runtime": "^1.5.3",
     "bare-pack": "^3.0.2",
     "esbuild": "^0.25.12",
-    "typescript": "^5.3.3"
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.3.3",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
   }
 }

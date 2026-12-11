@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { useColors, space, type } from '../../lib/theme'
-import { setState } from '../../lib/store'
+import { finishOnboarding } from '../../lib/store'
 import { Button, Icon, T } from '../../lib/ui'
 import { PinDots, PinPad, usePinPad } from '../../lib/ui/pin'
 import { usePeer } from '../../lib/peer'
@@ -72,7 +72,7 @@ export default function Pin() {
         <Button
           title="Open Testigo"
           onPress={() => {
-            setState({ onboarded: true, unlocked: true })
+            finishOnboarding()
             router.dismissAll()
             router.replace('/')
           }}

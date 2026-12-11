@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { ActionSheetIOS, Alert, ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { router } from 'expo-router'
 import { useColors, space, type } from '../../lib/theme'
-import { getState, setDraft, setState, useStore } from '../../lib/store'
-import { usePeer } from '../../lib/peer'
+import { erase, setDelay, useStore } from '../../lib/store'
+import { usePeer, usePeerState } from '../../lib/peer'
 import { Group, LargeTitle, Mark, Row, SectionLabel, T } from '../../lib/ui'
 
 const DELAYS = { hours: '1 to 3 hours', tonight: 'After midnight', now: 'None' } as const
@@ -13,18 +13,21 @@ export default function Settings() {
   const c = useColors()
   const delay = useStore((s) => s.delay)
   const peer = usePeer()
+  const { onTor, tor, group } = usePeerState((s) => ({
+    // On only when the worklet itself says it runs through tor
+    onTor: !!s.state?.tor,
+    tor: s.tor,
+    group: s.state?.group?.name || (s.state?.joined ? 'Set' : 'None')
+  }))
   const chooseDelay = () =>
     ActionSheetIOS.showActionSheetWithOptions(
       { title: 'Default publish delay', options: [...DELAY_KEYS.map((k) => DELAYS[k]), 'Cancel'], cancelButtonIndex: DELAY_KEYS.length },
       (i) => {
         if (i >= DELAY_KEYS.length) return
-        setState({ delay: DELAY_KEYS[i] })
-        if (!getState().draft.media.length) setDraft({ delay: DELAY_KEYS[i] })
+        setDelay(DELAY_KEYS[i])
       }
     )
-  // On only when the worklet itself says it runs through tor
-  const onTor = !!peer.state?.tor
-  const torValue = onTor ? 'On' : peer.tor.error ? 'Off' : peer.tor.progress < 100 ? `Connecting ${peer.tor.progress}%` : 'Off'
+  const torValue = onTor ? 'On' : tor.error ? 'Off' : tor.progress < 100 ? `Connecting ${tor.progress}%` : 'Off'
   const [blur, setBlur] = useState(true)
 
   return (
@@ -49,15 +52,15 @@ export default function Settings() {
         <Row icon="network.badge.shield.half.filled" title="Tor" value={torValue} last />
       </Group>
       {onTor ? null : (
-        <T style={[type.footnote, styles.note]} color={peer.tor.error ? c.bad : c.muted}>
-          {peer.tor.error ? `${peer.tor.error}. ` : ''}Seeders and other readers can see your IP address
+        <T style={[type.footnote, styles.note]} color={tor.error ? c.bad : c.muted}>
+          {tor.error ? `${tor.error}. ` : ''}Seeders and other readers can see your IP address
         </T>
       )}
 
       <SectionLabel>This device</SectionLabel>
       <Group>
         <Row icon="internaldrive" title="Stored reports" value="None" />
-        <Row icon="person.crop.circle" title="Group secret" value={peer.state?.group?.name || (peer.state?.joined ? 'Set' : 'None')} />
+        <Row icon="person.crop.circle" title="Group secret" value={group} />
         <Row
           icon="trash"
           title="Erase Testigo now"
@@ -73,7 +76,7 @@ export default function Settings() {
                   // Deletes the member secret, followed boards and every copy
                   await peer.call('erase').catch(() => {})
                   await peer.refresh()
-                  setState({ onboarded: false, group: null, demo: false })
+                  erase()
                   router.replace('/onboarding')
                 }
               }

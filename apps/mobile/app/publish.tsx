@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics'
 import { useColors, radius, space, type } from '../lib/theme'
 import { discard, finalBytes, prepare } from '../lib/media'
 import { Draft, getState, resetDraft, useStore } from '../lib/store'
-import { usePeer } from '../lib/peer'
+import { usePeer, usePeerState } from '../lib/peer'
 import { Button, Group, Icon, Mark, T } from '../lib/ui'
 
 // Mirrors the real pipeline: media.js, then @testigo/authorship, then tor.js
@@ -42,11 +42,11 @@ export default function Publish() {
   const c = useColors()
   const insets = useSafeAreaInsets()
   const { state } = useLocalSearchParams<{ state?: 'error' | 'done' }>()
-  const draft = useStore((s) => s.draft)
-  const demo = useStore((s) => s.demo)
+  const { draft, demo } = useStore((s) => ({ draft: s.draft, demo: s.demo }))
   const peer = usePeer()
+  const { joined, peerStage } = usePeerState((s) => ({ joined: !!s.state?.joined, peerStage: s.stage }))
   // Real when this phone is a member and no state is forced for a screenshot
-  const live = !state && !demo && !!peer.state?.joined
+  const live = !state && !demo && joined
   const [stage, setStage] = useState(state === 'done' ? STAGES.length : state === 'error' ? 2 : 0)
   const [failed, setFailed] = useState(state === 'error')
   const [reason, setReason] = useState('')
@@ -83,10 +83,10 @@ export default function Publish() {
   }, [live])
 
   useEffect(() => {
-    if (!live || !peer.stage) return
-    const i = LIVE.indexOf(peer.stage)
-    if (i >= 0) setStage((s) => Math.max(s, peer.stage === 'wipe' ? 4 : i))
-  }, [peer.stage, live])
+    if (!live || !peerStage) return
+    const i = LIVE.indexOf(peerStage)
+    if (i >= 0) setStage((s) => Math.max(s, peerStage === 'wipe' ? 4 : i))
+  }, [peerStage, live])
 
   useEffect(() => {
     if (live) return

@@ -6,7 +6,7 @@ import { useColors, radius, space, type } from '../../lib/theme'
 import { Post, regions, verified } from '../../lib/mock'
 import { useFeed, useThumb } from '../../lib/data'
 import { usePeer } from '../../lib/peer'
-import { setState, useStore } from '../../lib/store'
+import { setRegion, useStore } from '../../lib/store'
 import { Glass, HeldBy, Icon, Skeleton, StateView, T, VerifiedMark, Wordmark } from '../../lib/ui'
 
 type Load = 'loading' | 'ready' | 'empty' | 'offline'
@@ -39,7 +39,7 @@ export default function Feed() {
 
   const chooseRegion = () =>
     ActionSheetIOS.showActionSheetWithOptions({ options: [...regions, 'Cancel'], cancelButtonIndex: regions.length, title: 'Region' }, (i) => {
-      if (i < regions.length) setState({ region: regions[i] })
+      if (i < regions.length) setRegion(regions[i])
     })
 
   return (

@@ -3,16 +3,16 @@ import { ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useColors, radius, space, type } from '../../lib/theme'
 import { curators as initial, group as demoGroup } from '../../lib/mock'
-import { usePeer } from '../../lib/peer'
-import { getState, useStore } from '../../lib/store'
+import { usePeerState } from '../../lib/peer'
+import { useStore } from '../../lib/store'
 import { Button, Card, Group, Icon, LargeTitle, Row, SectionLabel, StateView, T } from '../../lib/ui'
 
 export default function Groups() {
   const c = useColors()
   const { state } = useLocalSearchParams<{ state?: 'none' }>()
   const [curators, setCurators] = useState(initial)
-  const peer = usePeer()
-  const demo = useStore((s) => s.demo)
+  const { demo, onboarded } = useStore((s) => ({ demo: s.demo, onboarded: s.onboarded }))
+  const peer = usePeerState((s) => ({ ready: s.ready, state: s.state }))
   const real = !demo ? peer.state?.group : null
   const group = real
     ? {
@@ -24,7 +24,7 @@ export default function Groups() {
         rootUpdated: new Date(real.updatedAt).toTimeString().slice(0, 5)
       }
     : demoGroup
-  const none = state === 'none' || (!demo && peer.ready && peer.state && !peer.state.joined && peer.state.boards.length === 0 && !getState().onboarded)
+  const none = state === 'none' || (!demo && peer.ready && peer.state && !peer.state.joined && peer.state.boards.length === 0 && !onboarded)
   const used = group.postsToday / group.dailyLimit
 
   return (

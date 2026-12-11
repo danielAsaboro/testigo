@@ -9,7 +9,7 @@ import { useColors, radius, space, type } from '../../lib/theme'
 import { cameraRoll, group } from '../../lib/mock'
 import { getState, setDraft, useStore, Draft } from '../../lib/store'
 import { discard, prepare } from '../../lib/media'
-import { usePeer } from '../../lib/peer'
+import { usePeerState } from '../../lib/peer'
 import { Button, Card, Glass, Icon, LargeTitle, T } from '../../lib/ui'
 
 const STEPS = ['Evidence', 'Clean', 'Details', 'Send'] as const
@@ -20,11 +20,11 @@ export default function Report() {
   const insets = useSafeAreaInsets()
   const draft = useStore((s) => s.draft)
   const [step, setStep] = useState(0)
-  const peer = usePeer()
   const demo = useStore((s) => s.demo)
-  const live = !demo && !!peer.state?.joined
-  const limit = live ? peer.state?.group?.dailyLimit ?? group.dailyLimit : group.dailyLimit
-  const left = live ? peer.state?.slotsLeft ?? limit : group.dailyLimit - group.postsToday
+  const peer = usePeerState((s) => ({ joined: !!s.state?.joined, dailyLimit: s.state?.group?.dailyLimit, slotsLeft: s.state?.slotsLeft }))
+  const live = !demo && peer.joined
+  const limit = live ? peer.dailyLimit ?? group.dailyLimit : group.dailyLimit
+  const left = live ? peer.slotsLeft ?? limit : group.dailyLimit - group.postsToday
   // The footer floats, so KeyboardAvoidingView can't lift it: follow the keyboard
   const [keyboard, setKeyboard] = useState(0)
   useEffect(() => {

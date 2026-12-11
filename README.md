@@ -31,6 +31,8 @@ Design: [P2P Capstone Projects](https://claude.ai/artifact/G2F8SPPk991kPvGFUAFBR
 
 **Runs on** macOS and Linux (Node seeders, reader and demo), and on iPhone as an Expo app with the peer in a Bare worklet and Tor running in the app.
 
+**App state** lives in two vanilla Zustand stores, never persisted: the session and report draft, and a mirror of the peer's events, with the worklet handles kept outside. Screens subscribe to slices through `useShallow`; 16 Vitest tests (`cd apps/mobile && npm test`) cover the actions and re-render behaviour.
+
 **Tests.** 48 tests, 626 asserts, all passing, plus a Docker leak test that fails on any packet not sent to Tor.
 
 ```bash

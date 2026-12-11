@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { useColors, space, type } from '../lib/theme'
-import { setState } from '../lib/store'
+import { unlock } from '../lib/store'
 import { usePeer } from '../lib/peer'
 import { Mark, T } from '../lib/ui'
 import { PinDots, PinPad, usePinPad } from '../lib/ui/pin'
@@ -27,11 +27,8 @@ export default function Lock() {
     // After the duress PIN the peer is empty: open as a fresh install would
     const state = await peer.call<{ joined: boolean }>('state')
     await peer.refresh()
-    if (!state.joined) {
-      setState({ unlocked: true, onboarded: false, group: null })
-      return router.replace('/onboarding')
-    }
-    setState({ unlocked: true, onboarded: true })
+    unlock(state.joined)
+    if (!state.joined) return router.replace('/onboarding')
     router.replace('/')
   })
 
