@@ -1,5 +1,7 @@
 # Testigo
 
+[![ci](https://github.com/danielAsaboro/testigo/actions/workflows/ci.yml/badge.svg?branch=app-p2p)](https://github.com/danielAsaboro/testigo/actions/workflows/ci.yml?query=branch%3Aapp-p2p)
+
 A P2P evidence board where a report stays online after its author is silenced. Uploaders reach seeders only through Tor onion services and never touch Hyperswarm. Every post is signed by a key used once, plus a zero-knowledge proof that a vetted group member wrote it. Readers get posts fast over plain Hyperswarm.
 
 Research prototype. Unaudited. Do not give it to anyone in danger.
