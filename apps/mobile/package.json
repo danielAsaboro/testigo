@@ -10,7 +10,8 @@
     "ios": "expo run:ios",
     "imports": "node scripts/imports.js",
     "prover": "node scripts/build-prover.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e:ios": "maestro test .maestro"
   },
   "license": "Apache-2.0",
   "dependencies": {

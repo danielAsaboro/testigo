@@ -1,0 +1,19 @@
+# Proves: the record lists posts with their verification state, a post opens
+# with its corroborations, and its checks run one by one to "holds up"
+appId: com.asaboro.testigo.reader
+---
+- runFlow: subflows/open-demo.yaml
+- assertVisible: .*Burned vehicles blocking the Monterrey road.*
+- assertVisible: .*Failed a check.*
+- tapOn: .*Armed checkpoint on Highway 85, northbound.*
+- extendedWaitUntil:
+    visible: .*Verified evidence.*
+    timeout: 30000
+- assertVisible: Corroborations
+- assertVisible: .*Still there\. Two pickups without plates, five men\..*
+- tapOn: .*Verified evidence.*
+- extendedWaitUntil:
+    visible: This evidence holds up
+    timeout: 30000
+- assertVisible: .*Signed by its post key.*
+- assertVisible: .*Unchanged since publishing.*

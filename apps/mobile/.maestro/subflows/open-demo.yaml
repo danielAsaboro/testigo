@@ -1,0 +1,12 @@
+# Opens the app cold from testigo://?demo=1, which skips onboarding and Tor and
+# shows the sample posts. A cold start is needed: while the app waits for the
+# peer it doesn't mount its tabs, so a link sent to a running app is dropped.
+appId: com.asaboro.testigo.reader
+---
+- launchApp:
+    clearState: true
+- stopApp
+- openLink: testigo://?demo=1
+- extendedWaitUntil:
+    visible: .*Armed checkpoint on Highway 85, northbound.*
+    timeout: 60000

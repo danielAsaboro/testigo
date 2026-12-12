@@ -75,6 +75,10 @@ export function Button({
   const fg = kind === 'primary' ? c.onAccent : kind === 'destructive' ? c.bad : kind === 'plain' ? c.accentInk : c.text
   return (
     <Pressable
+      // An explicit label: otherwise VoiceOver reads the icon's symbol name too
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       disabled={disabled || loading}
       onPress={() => {
         Haptics.selectionAsync()

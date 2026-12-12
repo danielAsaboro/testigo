@@ -1,0 +1,36 @@
+# Proves: a report goes through the four steps (evidence, clean, details,
+# send) and publishes, in demo mode with the sample camera roll
+appId: com.asaboro.testigo.reader
+---
+- runFlow: subflows/open-demo.yaml
+- tapOn: Report
+- extendedWaitUntil:
+    visible: .*Take photo or video
+    timeout: 30000
+- assertVisible: 2 of 3 left today
+- tapOn: Photo 1
+- assertVisible: 1 of 4
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: .*Location, device and time removed.*
+    timeout: 60000
+- tapOn: "No"
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: What happened
+    timeout: 30000
+- tapOn: Armed checkpoint on Highway 85
+- inputText: Roadblock at the toll booth
+- hideKeyboard
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: .*Publish
+    timeout: 30000
+- tapOn: .*Publish
+- extendedWaitUntil:
+    visible: Done
+    timeout: 120000
+- tapOn: Done
+- extendedWaitUntil:
+    visible: .*Armed checkpoint on Highway 85, northbound.*
+    timeout: 30000

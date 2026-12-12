@@ -1,0 +1,23 @@
+# Proves: a fresh install waits for its peer (Tor may take up to 2 min, then
+# the peer runs without it), opens onboarding, and an invite no editor issued
+# is refused with a reason
+appId: com.asaboro.testigo.reader
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Get started
+    timeout: 180000
+- tapOn: Get started
+- extendedWaitUntil:
+    visible: Join your group
+    timeout: 30000
+- assertVisible: .*Scan invite
+- tapOn: tg-…
+- inputText: tg-nobody-0000-0000
+- hideKeyboard
+- tapOn: Join
+- extendedWaitUntil:
+    visible: This isn.t a Testigo invite.*
+    timeout: 120000
+- assertVisible: Join

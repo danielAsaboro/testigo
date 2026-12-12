@@ -130,7 +130,14 @@ function Evidence({ draft }: { draft: Draft }) {
         {roll.map((uri, i) => {
           const n = draft.media.indexOf(uri)
           return (
-            <Pressable key={uri} onPress={() => toggle(uri)} style={{ width: size, height: size }}>
+            <Pressable
+              key={uri}
+              onPress={() => toggle(uri)}
+              accessibilityRole="button"
+              accessibilityLabel={uri === cameraRoll[1] ? `Video ${i + 1}` : `Photo ${i + 1}`}
+              accessibilityState={{ selected: n >= 0 }}
+              style={{ width: size, height: size }}
+            >
               <Image source={uri} style={[StyleSheet.absoluteFill, { borderRadius: 6 }]} contentFit="cover" transition={200} />
               {n >= 0 ? <View style={[StyleSheet.absoluteFill, styles.selected, { borderColor: c.accent }]} /> : null}
               <View style={[styles.pick, n >= 0 ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: 'rgba(255,255,255,0.9)' }]}>
@@ -275,6 +282,9 @@ function Choice({ title, selected, onPress, detail }: { title: string; selected:
   const c = useColors()
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={detail ? `${title}, ${detail}` : title}
+      accessibilityState={{ selected }}
       onPress={() => {
         Haptics.selectionAsync()
         onPress()
