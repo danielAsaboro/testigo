@@ -5,8 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { useColors, radius, space, type } from '../lib/theme'
 import { discard, finalBytes, prepare } from '../lib/media'
-import { Draft, getState, resetDraft, useStore } from '../lib/store'
-import { usePeer, usePeerState } from '../lib/peer'
+import { Draft, resetDraft, useDemo, useDraft, useRegion } from '../lib/store'
+import { usePeer } from '../lib/peer'
+import { useJoined, usePublishStage } from '../lib/peer-state'
 import { Button, Group, Icon, Mark, T } from '../lib/ui'
 
 // Mirrors the real pipeline: media.js, then @testigo/authorship, then tor.js
@@ -42,9 +43,12 @@ export default function Publish() {
   const c = useColors()
   const insets = useSafeAreaInsets()
   const { state } = useLocalSearchParams<{ state?: 'error' | 'done' }>()
-  const { draft, demo } = useStore((s) => ({ draft: s.draft, demo: s.demo }))
+  const draft = useDraft()
+  const demo = useDemo()
+  const region = useRegion()
   const peer = usePeer()
-  const { joined, peerStage } = usePeerState((s) => ({ joined: !!s.state?.joined, peerStage: s.stage }))
+  const joined = useJoined()
+  const peerStage = usePublishStage()
   // Real when this phone is a member and no state is forced for a screenshot
   const live = !state && !demo && joined
   const [stage, setStage] = useState(state === 'done' ? STAGES.length : state === 'error' ? 2 : 0)
@@ -59,7 +63,7 @@ export default function Publish() {
     setStage(0)
     try {
       const media = await readMedia(d)
-      await peer.call('publish', { draft: { what: d.what, where: d.where, region: getState().region, when: d.when, tags: [], parent: d.parent, delay: d.delay, allowSmallGroup, media } })
+      await peer.call('publish', { draft: { what: d.what, where: d.where, region, when: d.when, tags: [], parent: d.parent, delay: d.delay, allowSmallGroup, media } })
       setStage(STAGES.length)
       peer.refresh()
     } catch (err: any) {

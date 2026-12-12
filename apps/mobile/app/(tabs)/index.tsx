@@ -6,7 +6,7 @@ import { useColors, radius, space, type } from '../../lib/theme'
 import { Post, regions, verified } from '../../lib/mock'
 import { useFeed, useThumb } from '../../lib/data'
 import { usePeer } from '../../lib/peer'
-import { setRegion, useStore } from '../../lib/store'
+import { chooseRegion, useDemo, useRegion } from '../../lib/store'
 import { Glass, HeldBy, Icon, Skeleton, StateView, T, VerifiedMark, Wordmark } from '../../lib/ui'
 
 type Load = 'loading' | 'ready' | 'empty' | 'offline'
@@ -21,7 +21,7 @@ export default function Feed() {
   const gap = space.xl
   const cardWidth = (Math.min(width, 1280) - space.page * 2 - gap * (columns - 1)) / columns
 
-  const demo = useStore((s) => s.demo)
+  const demo = useDemo()
   const feed = useFeed(demo)
   const peer = usePeer()
 
@@ -33,13 +33,13 @@ export default function Feed() {
     return () => clearTimeout(t)
   }, [state, feed.live, feed.loading, feed.error])
 
-  const region = useStore((s) => s.region)
+  const region = useRegion()
   const posts = load === 'ready' ? feed.posts.filter((p) => !p.region || p.region === region) : []
   const showEmpty = load === 'empty' || (load === 'ready' && posts.length === 0)
 
-  const chooseRegion = () =>
+  const openRegions = () =>
     ActionSheetIOS.showActionSheetWithOptions({ options: [...regions, 'Cancel'], cancelButtonIndex: regions.length, title: 'Region' }, (i) => {
-      if (i < regions.length) setRegion(regions[i])
+      if (i < regions.length) chooseRegion(regions[i])
     })
 
   return (
@@ -63,7 +63,7 @@ export default function Feed() {
     >
       <View style={styles.header}>
         <Wordmark />
-        <Pressable onPress={chooseRegion} accessibilityRole="button" accessibilityLabel={`Region, ${region}`}>
+        <Pressable onPress={openRegions} accessibilityRole="button" accessibilityLabel={`Region, ${region}`}>
           <Glass interactive style={styles.region}>
             <Icon name="mappin.and.ellipse" size={14} color={c.text} />
             <T style={[type.callout, { fontWeight: '500' }]}>{region}</T>
@@ -89,7 +89,7 @@ export default function Feed() {
           icon="square.stack"
           title={`Nothing reported in ${region} yet`}
           action="Change region"
-          onAction={chooseRegion}
+          onAction={openRegions}
         />
       ) : null}
 

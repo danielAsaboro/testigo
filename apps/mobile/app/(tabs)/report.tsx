@@ -7,9 +7,9 @@ import * as Haptics from 'expo-haptics'
 import * as ImagePicker from 'expo-image-picker'
 import { useColors, radius, space, type } from '../../lib/theme'
 import { cameraRoll, group } from '../../lib/mock'
-import { getState, setDraft, useStore, Draft } from '../../lib/store'
+import { Draft, MAX_MEDIA, chooseDelay, describe, markRecognisable, mediaPicked, mediaPrepared, toggleFace, toggleMedia, useDemo, useDraft } from '../../lib/store'
 import { discard, prepare } from '../../lib/media'
-import { usePeerState } from '../../lib/peer'
+import { useJoined, useQuota } from '../../lib/peer-state'
 import { Button, Card, Glass, Icon, LargeTitle, T } from '../../lib/ui'
 
 const STEPS = ['Evidence', 'Clean', 'Details', 'Send'] as const
@@ -18,13 +18,14 @@ const STEPS = ['Evidence', 'Clean', 'Details', 'Send'] as const
 export default function Report() {
   const c = useColors()
   const insets = useSafeAreaInsets()
-  const draft = useStore((s) => s.draft)
+  const draft = useDraft()
   const [step, setStep] = useState(0)
-  const demo = useStore((s) => s.demo)
-  const peer = usePeerState((s) => ({ joined: !!s.state?.joined, dailyLimit: s.state?.group?.dailyLimit, slotsLeft: s.state?.slotsLeft }))
-  const live = !demo && peer.joined
-  const limit = live ? peer.dailyLimit ?? group.dailyLimit : group.dailyLimit
-  const left = live ? peer.slotsLeft ?? limit : group.dailyLimit - group.postsToday
+  const demo = useDemo()
+  const joined = useJoined()
+  const quota = useQuota()
+  const live = !demo && joined
+  const limit = live ? quota.dailyLimit ?? group.dailyLimit : group.dailyLimit
+  const left = live ? quota.slotsLeft ?? limit : group.dailyLimit - group.postsToday
   // The footer floats, so KeyboardAvoidingView can't lift it: follow the keyboard
   const [keyboard, setKeyboard] = useState(0)
   useEffect(() => {
@@ -92,8 +93,7 @@ function Evidence({ draft }: { draft: Draft }) {
   const size = (Math.min(width, 1080) - space.page * 2 - 4 * (cols - 1)) / cols
   const toggle = (uri: string) => {
     Haptics.selectionAsync()
-    const has = draft.media.includes(uri)
-    setDraft({ media: has ? draft.media.filter((m) => m !== uri) : [...draft.media, uri].slice(0, 4) })
+    toggleMedia(uri)
   }
   // Picked files join the roll already selected. exif: false keeps location
   // and device tags out of what the app reads; media.js still re-encodes.
@@ -106,11 +106,11 @@ function Evidence({ draft }: { draft: Draft }) {
     const res =
       from === 'camera'
         ? await ImagePicker.launchCameraAsync(options).catch(() => null)
-        : await ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, selectionLimit: 4 })
+        : await ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, selectionLimit: MAX_MEDIA })
     if (!res || res.canceled) return
     const uris = res.assets.map((a) => a.uri)
     setPicked((p) => [...uris, ...p])
-    setDraft({ media: [...uris, ...draft.media].slice(0, 4) })
+    mediaPicked(uris)
   }
   const roll = [...new Set([...draft.media.filter((m) => !cameraRoll.includes(m)), ...picked, ...cameraRoll])]
 
@@ -123,7 +123,7 @@ function Evidence({ draft }: { draft: Draft }) {
       <View style={styles.between}>
         <T style={type.headline}>Recent</T>
         <T style={type.mono} color={c.muted}>
-          {draft.media.length} of 4
+          {draft.media.length} of {MAX_MEDIA}
         </T>
       </View>
       <View style={styles.roll}>
@@ -164,7 +164,7 @@ function Clean({ draft, live }: { draft: Draft; live: boolean }) {
         try {
           const p = await prepare(uri)
           if (cancelled) return discard(p)
-          setDraft({ prepared: { ...getState().draft.prepared, [uri]: p } })
+          mediaPrepared(uri, p)
         } catch {
           if (!cancelled) setFailed(true)
         }
@@ -180,8 +180,7 @@ function Clean({ draft, live }: { draft: Draft; live: boolean }) {
   const kept = draft.media.reduce((n, m) => n + (draft.unblurred[m]?.length || 0), 0)
   const toggle = (uri: string, i: number) => {
     Haptics.selectionAsync()
-    const now = draft.unblurred[uri] || []
-    setDraft({ unblurred: { ...draft.unblurred, [uri]: now.includes(i) ? now.filter((x) => x !== i) : [...now, i] } })
+    toggleFace(uri, i)
   }
 
   return (
@@ -247,8 +246,8 @@ function Clean({ draft, live }: { draft: Draft; live: boolean }) {
           Signs, shop fronts and skylines can be matched to a street
         </T>
         <View style={styles.choices}>
-          <Choice selected={draft.recognisable === true} title="Yes, it’s recognisable" onPress={() => setDraft({ recognisable: true, delay: 'tonight' })} />
-          <Choice selected={draft.recognisable === false} title="No" onPress={() => setDraft({ recognisable: false })} />
+          <Choice selected={draft.recognisable === true} title="Yes, it’s recognisable" onPress={() => markRecognisable(true)} />
+          <Choice selected={draft.recognisable === false} title="No" onPress={() => markRecognisable(false)} />
         </View>
       </View>
     </View>
@@ -317,9 +316,9 @@ function Field({ label, value, onChange, placeholder, multiline }: { label: stri
 function Details({ draft }: { draft: Draft }) {
   return (
     <View style={{ gap: space.xl, maxWidth: 720 }}>
-      <Field label="What happened" value={draft.what} onChange={(what) => setDraft({ what })} placeholder="Armed checkpoint on Highway 85" multiline />
-      <Field label="Where" value={draft.where} onChange={(where) => setDraft({ where })} placeholder="Town and road, not an exact address" />
-      <Field label="When" value={draft.when} onChange={(when) => setDraft({ when })} placeholder="Tonight, about 22:40" />
+      <Field label="What happened" value={draft.what} onChange={(v) => describe('what', v)} placeholder="Armed checkpoint on Highway 85" multiline />
+      <Field label="Where" value={draft.where} onChange={(v) => describe('where', v)} placeholder="Town and road, not an exact address" />
+      <Field label="When" value={draft.when} onChange={(v) => describe('when', v)} placeholder="Tonight, about 22:40" />
     </View>
   )
 }
@@ -330,9 +329,9 @@ function Send({ draft, live }: { draft: Draft; live: boolean }) {
     <View style={{ gap: space.xl, maxWidth: 720 }}>
       <View style={{ gap: space.m }}>
         <T style={type.headline}>When should it go public</T>
-        <Choice selected={draft.delay === 'hours'} title="In 1 to 3 hours" detail="A random delay so the time doesn’t point to you" onPress={() => setDraft({ delay: 'hours' })} />
-        <Choice selected={draft.delay === 'tonight'} title="After midnight" detail="Best when the place is recognisable" onPress={() => setDraft({ delay: 'tonight' })} />
-        <Choice selected={draft.delay === 'now'} title="Now" detail="Fastest, and the easiest to trace" onPress={() => setDraft({ delay: 'now' })} />
+        <Choice selected={draft.delay === 'hours'} title="In 1 to 3 hours" detail="A random delay so the time doesn’t point to you" onPress={() => chooseDelay('hours')} />
+        <Choice selected={draft.delay === 'tonight'} title="After midnight" detail="Best when the place is recognisable" onPress={() => chooseDelay('tonight')} />
+        <Choice selected={draft.delay === 'now'} title="Now" detail="Fastest, and the easiest to trace" onPress={() => chooseDelay('now')} />
       </View>
       <Card style={{ gap: space.m }}>
         <Summary icon="photo.on.rectangle" text={`${draft.media.length} ${draft.media.length === 1 ? 'file' : 'files'}, cleaned`} />

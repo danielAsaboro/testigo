@@ -1,7 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
-import { peerStore, type PeerState } from '../lib/peer-state'
+import { peerStore, received, refreshed, torFailed, torStatus, type PeerState } from '../lib/peer-state'
 
-const { received, refreshed, torStatus, torFailed } = peerStore.getState()
 const joined: PeerState = { joined: true, group: null, peers: 0, boards: ['a'], slotsLeft: 3, hasPins: true }
 
 beforeEach(() => peerStore.setState(peerStore.getInitialState(), true))

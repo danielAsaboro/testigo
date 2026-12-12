@@ -10,7 +10,7 @@
 // straight to the seeder, which shows them this device's address.
 //
 // What the peer reports lives in a Zustand store (peer-state.ts), read with
-// usePeerState. This file keeps the handles: usePeer() gives `call` and
+// its named hooks (usePeerReady, useTor...). This file keeps the handles: usePeer() gives `call` and
 // `refresh`, which never change, so using them re-renders nothing.
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef } from 'react'
 import { View } from 'react-native'
@@ -21,7 +21,7 @@ import { Worklet } from 'react-native-bare-kit'
 import * as SecureStore from 'expo-secure-store'
 import { getRandomBytes } from 'expo-crypto'
 import { onTorStatus, startTor } from '../modules/tor'
-import { peerStore, type PeerState } from './peer-state'
+import { failed, received, refreshed, torFailed, torStatus, type PeerState } from './peer-state'
 import b4a from 'b4a'
 import bundle from '../bundle/worklet.bundle.mjs'
 import proverPage from '../bundle/prover.bundle.js'
@@ -52,7 +52,7 @@ export type Opened = {
   seeding: boolean
 }
 
-export { usePeerState, type GroupInfo, type PeerState } from './peer-state'
+export type { GroupInfo, PeerState } from './peer-state'
 
 const SOCKS_PORT = 39050
 // Bootstrapping can take a while on a slow network; past this, run without tor
@@ -79,7 +79,6 @@ export function PeerProvider({ children }: { children: ReactNode }) {
   const web = useRef<WebView | null>(null)
   const proverLoaded = useRef<Promise<void> | null>(null)
   const proverReady = useRef<() => void>(() => {})
-  const { received, refreshed, torStatus, torFailed, failed } = peerStore.getState()
 
   function write(msg: object) {
     worklet.current?.IPC.write(b4a.from(JSON.stringify(msg) + '\n'))

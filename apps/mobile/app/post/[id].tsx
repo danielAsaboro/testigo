@@ -7,7 +7,7 @@ import { useColors, radius, space, type } from '../../lib/theme'
 import { verified } from '../../lib/mock'
 import { isKey, usePost } from '../../lib/data'
 import { usePeer } from '../../lib/peer'
-import { setDraft } from '../../lib/store'
+import { corroborate } from '../../lib/store'
 import { Button, Card, Glass, HeldBy, Icon, StateView, T } from '../../lib/ui'
 import { SealMini } from '../../lib/ui/seal'
 
@@ -144,7 +144,7 @@ export default function PostScreen() {
         icon="plus.bubble"
         kind="secondary"
         onPress={() => {
-          setDraft({ parent: isKey(post.key) ? post.key : null })
+          corroborate(post.key)
           router.push('/(tabs)/report')
         }}
       />

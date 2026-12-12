@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { ActionSheetIOS, Alert, ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { router } from 'expo-router'
 import { useColors, space, type } from '../../lib/theme'
-import { erase, setDelay, useStore } from '../../lib/store'
-import { usePeer, usePeerState } from '../../lib/peer'
+import { chooseDefaultDelay, erase, useDefaultDelay } from '../../lib/store'
+import { usePeer } from '../../lib/peer'
+import { useGroupName, useJoined, useTor } from '../../lib/peer-state'
 import { Group, LargeTitle, Mark, Row, SectionLabel, T } from '../../lib/ui'
 
 const DELAYS = { hours: '1 to 3 hours', tonight: 'After midnight', now: 'None' } as const
@@ -11,23 +12,20 @@ const DELAY_KEYS = ['hours', 'tonight', 'now'] as const
 
 export default function Settings() {
   const c = useColors()
-  const delay = useStore((s) => s.delay)
+  const delay = useDefaultDelay()
   const peer = usePeer()
-  const { onTor, tor, group } = usePeerState((s) => ({
-    // On only when the worklet itself says it runs through tor
-    onTor: !!s.state?.tor,
-    tor: s.tor,
-    group: s.state?.group?.name || (s.state?.joined ? 'Set' : 'None')
-  }))
-  const chooseDelay = () =>
+  const tor = useTor()
+  const joined = useJoined()
+  const group = useGroupName() || (joined ? 'Set' : 'None')
+  const openDelays = () =>
     ActionSheetIOS.showActionSheetWithOptions(
       { title: 'Default publish delay', options: [...DELAY_KEYS.map((k) => DELAYS[k]), 'Cancel'], cancelButtonIndex: DELAY_KEYS.length },
       (i) => {
         if (i >= DELAY_KEYS.length) return
-        setDelay(DELAY_KEYS[i])
+        chooseDefaultDelay(DELAY_KEYS[i])
       }
     )
-  const torValue = onTor ? 'On' : tor.error ? 'Off' : tor.progress < 100 ? `Connecting ${tor.progress}%` : 'Off'
+  const torValue = tor.on ? 'On' : tor.error ? 'Off' : tor.progress < 100 ? `Connecting ${tor.progress}%` : 'Off'
   const [blur, setBlur] = useState(true)
 
   return (
@@ -39,7 +37,7 @@ export default function Settings() {
       <Group>
         <Row icon="lock" title="Unlock PIN" value="Set" onPress={() => router.push('/onboarding/pin?change=1')} />
         <Row icon="lock.trianglebadge.exclamationmark" title="Duress PIN" value="Set" onPress={() => router.push('/onboarding/pin?change=1')} />
-        <Row icon="clock.arrow.circlepath" title="Default publish delay" value={DELAYS[delay]} onPress={chooseDelay} last />
+        <Row icon="clock.arrow.circlepath" title="Default publish delay" value={DELAYS[delay]} onPress={openDelays} last />
       </Group>
 
       <SectionLabel>Reading</SectionLabel>
@@ -51,7 +49,7 @@ export default function Settings() {
       <Group>
         <Row icon="network.badge.shield.half.filled" title="Tor" value={torValue} last />
       </Group>
-      {onTor ? null : (
+      {tor.on ? null : (
         <T style={[type.footnote, styles.note]} color={tor.error ? c.bad : c.muted}>
           {tor.error ? `${tor.error}. ` : ''}Seeders and other readers can see your IP address
         </T>

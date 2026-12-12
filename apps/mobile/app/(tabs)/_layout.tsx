@@ -1,18 +1,21 @@
 import { Redirect, useGlobalSearchParams } from 'expo-router'
 import { NativeTabs } from 'expo-router/unstable-native-tabs'
-import { enterDemo, getState, useStore } from '../../lib/store'
+import { enterDemo, useDemo, useOnboarded, useUnlocked } from '../../lib/store'
 import { View } from 'react-native'
 import { useColors, type } from '../../lib/theme'
 import { T } from '../../lib/ui'
-import { usePeerState } from '../../lib/peer'
+import { usePeerStatus, useTor } from '../../lib/peer-state'
 
 export default function Tabs() {
   const c = useColors()
   // testigo://?demo=1 skips onboarding, for screenshots and design reviews.
   const { demo } = useGlobalSearchParams<{ demo?: string }>()
-  if (demo === '1' && !getState().demo) enterDemo('Frontera Norte')
-  const { onboarded, unlocked, isDemo } = useStore((s) => ({ onboarded: s.onboarded, unlocked: s.unlocked, isDemo: s.demo }))
-  const peer = usePeerState((s) => ({ ready: s.ready, state: s.state, tor: s.tor }))
+  if (demo === '1') enterDemo('Frontera Norte')
+  const onboarded = useOnboarded()
+  const unlocked = useUnlocked()
+  const isDemo = useDemo()
+  const peer = usePeerStatus()
+  const tor = useTor()
 
   if (!isDemo) {
     // Wait for the peer to say whether this phone has joined, so a member
@@ -20,9 +23,9 @@ export default function Tabs() {
     if (!peer.ready || !peer.state)
       return (
         <View style={{ flex: 1, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>
-          {peer.tor.progress > 0 && peer.tor.progress < 100 && !peer.tor.error ? (
+          {tor.progress > 0 && tor.progress < 100 && !tor.error ? (
             <T style={type.footnote} color={c.muted}>
-              Connecting to Tor {peer.tor.progress}%
+              Connecting to Tor {tor.progress}%
             </T>
           ) : null}
         </View>

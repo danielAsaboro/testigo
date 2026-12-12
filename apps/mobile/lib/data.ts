@@ -2,10 +2,12 @@
 // follows, drives it opens); the demo posts in mock.ts show only with
 // ?demo=1, so every screen can still be looked at offline.
 import { useEffect, useState } from 'react'
-import { BoardEntry, Check, Opened, usePeer, usePeerState } from './peer'
+import { BoardEntry, Check, Opened, usePeer } from './peer'
+import { useFeedSource, useGroupName, usePeerReady } from './peer-state'
 import { CheckResult, Post, postById, posts as demoPosts } from './mock'
+import { isKey } from './keys'
 
-export const isKey = (id: string) => /^[0-9a-f]{64}$/i.test(id)
+export { isKey }
 
 export function ago(ms: number) {
   const m = Math.max(1, Math.round((Date.now() - ms) / 60_000))
@@ -57,12 +59,7 @@ function toPost(entry: BoardEntry, open: Opened | undefined, all: BoardEntry[], 
 
 export function useFeed(demo: boolean) {
   const { call } = usePeer()
-  const { ready, following, group, feedVersion } = usePeerState((s) => ({
-    ready: s.ready,
-    following: !!s.state && s.state.boards.length > 0,
-    group: s.state?.group?.name || null,
-    feedVersion: s.feedVersion
-  }))
+  const { ready, following, group, feedVersion } = useFeedSource()
   const [entries, setEntries] = useState<BoardEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const live = !demo && ready && following
@@ -88,7 +85,8 @@ export function useFeed(demo: boolean) {
 // One post, opened from its drive (or a demo post by id)
 export function usePost(id: string) {
   const { call } = usePeer()
-  const { ready, group } = usePeerState((s) => ({ ready: s.ready, group: s.state?.group?.name || null }))
+  const ready = usePeerReady()
+  const group = useGroupName()
   const [open, setOpen] = useState<Opened | undefined>(undefined)
   const [entries, setEntries] = useState<BoardEntry[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -116,7 +114,7 @@ export function usePost(id: string) {
 // For feed cards: only the first photo of a real post (src/phone.js thumb)
 export function useThumb(post: Post) {
   const { call } = usePeer()
-  const ready = usePeerState((s) => s.ready)
+  const ready = usePeerReady()
   const [uri, setUri] = useState<string | null>(post.media[0] || null)
   useEffect(() => {
     if (uri || !isKey(post.key) || !ready) return

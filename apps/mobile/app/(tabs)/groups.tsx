@@ -3,16 +3,17 @@ import { ScrollView, StyleSheet, Switch, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useColors, radius, space, type } from '../../lib/theme'
 import { curators as initial, group as demoGroup } from '../../lib/mock'
-import { usePeerState } from '../../lib/peer'
-import { useStore } from '../../lib/store'
+import { usePeerStatus } from '../../lib/peer-state'
+import { useDemo, useOnboarded } from '../../lib/store'
 import { Button, Card, Group, Icon, LargeTitle, Row, SectionLabel, StateView, T } from '../../lib/ui'
 
 export default function Groups() {
   const c = useColors()
   const { state } = useLocalSearchParams<{ state?: 'none' }>()
   const [curators, setCurators] = useState(initial)
-  const { demo, onboarded } = useStore((s) => ({ demo: s.demo, onboarded: s.onboarded }))
-  const peer = usePeerState((s) => ({ ready: s.ready, state: s.state }))
+  const demo = useDemo()
+  const onboarded = useOnboarded()
+  const peer = usePeerStatus()
   const real = !demo ? peer.state?.group : null
   const group = real
     ? {
