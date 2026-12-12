@@ -21,6 +21,7 @@ import { Worklet } from 'react-native-bare-kit'
 import * as SecureStore from 'expo-secure-store'
 import { getRandomBytes } from 'expo-crypto'
 import { onTorStatus, startTor } from '../modules/tor'
+import { createCalls, type Calls } from './calls'
 import { failed, received, refreshed, torFailed, torStatus, type PeerState } from './peer-state'
 import b4a from 'b4a'
 import bundle from '../bundle/worklet.bundle.mjs'
@@ -74,25 +75,15 @@ export function usePeer() {
 
 export function PeerProvider({ children }: { children: ReactNode }) {
   const worklet = useRef<Worklet | null>(null)
-  const calls = useRef(new Map<number, (msg: any) => void>())
-  const nextId = useRef(0)
+  const callsRef = useRef<Calls | null>(null)
+  if (!callsRef.current) callsRef.current = createCalls()
+  const calls = callsRef.current
   const web = useRef<WebView | null>(null)
   const proverLoaded = useRef<Promise<void> | null>(null)
   const proverReady = useRef<() => void>(() => {})
 
-  function write(msg: object) {
-    worklet.current?.IPC.write(b4a.from(JSON.stringify(msg) + '\n'))
-  }
-
   function call<T = any>(cmd: string, args: object = {}): Promise<T> {
-    const id = ++nextId.current
-    return new Promise<T>((resolve, reject) => {
-      calls.current.set(id, (msg) => {
-        calls.current.delete(id)
-        msg.ok ? resolve(msg.result) : reject(new Error(msg.error))
-      })
-      write({ id, cmd, args })
-    })
+    return calls.call<T>(cmd, args)
   }
 
   // Re-reads the peer's state and makes feed screens fetch again
@@ -127,7 +118,7 @@ export function PeerProvider({ children }: { children: ReactNode }) {
       await loadProver()
       web.current?.injectJavaScript(`window.handle(${JSON.stringify({ cmd: 'prove', id, ...request })});true;`)
     } catch (err: any) {
-      write({ id: ++nextId.current, cmd: 'proved', args: { id, ok: false, error: err.message } })
+      calls.tell('proved', { id, ok: false, error: err.message })
     }
   }
 
@@ -135,12 +126,13 @@ export function PeerProvider({ children }: { children: ReactNode }) {
     const msg = JSON.parse(e.nativeEvent.data)
     if (msg.event === 'loaded') return proverReady.current()
     if (msg.event === 'ready') return
-    write({ id: ++nextId.current, cmd: 'proved', args: msg })
+    calls.tell('proved', msg)
   }
 
   useEffect(() => {
     let w: Worklet | null = null
     let stopped = false
+    calls.starting()
     const sub = onTorStatus(torStatus)
     ;(async () => {
       const vaultKey = await deviceKey()
@@ -155,10 +147,15 @@ export function PeerProvider({ children }: { children: ReactNode }) {
       w = new Worklet()
       w.start('/worklet.bundle', bundle, [Paths.document.uri, JSON.stringify(config)])
       listen(w)
-    })().catch((err) => failed(err.message || String(err)))
+    })().catch((err) => {
+      failed(err.message || String(err))
+      if (!stopped) calls.stopped('Peer failed to start')
+    })
     return () => {
       stopped = true
       sub.remove()
+      worklet.current = null
+      calls.stopped('Peer stopped')
       w?.terminate()
     }
   }, [])
@@ -175,10 +172,19 @@ export function PeerProvider({ children }: { children: ReactNode }) {
         else if (msg.event) {
           received(msg)
           if (msg.event === 'ready') refresh()
-        } else calls.current.get(msg.id)?.(msg)
+        } else calls.settle(msg)
       }
     })
+    // The worklet exited on its own (a crash, or iOS ended it); after a
+    // terminate from the cleanup above it is no longer current
+    w.IPC.on('error', () => {}) // close follows
+    w.IPC.on('close', () => {
+      if (worklet.current !== w) return
+      worklet.current = null
+      calls.stopped('Peer stopped')
+    })
     worklet.current = w
+    calls.running((line) => w.IPC.write(b4a.from(line)))
   }
 
   // The provider mounts once; its functions only touch refs and the store
